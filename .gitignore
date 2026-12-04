@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+**/.env
+
+# Local Sightline database, screenshots, and anything typed into a case
+sightline/data/
+
+# Playwright output and saved login sessions
+**/test-results/
+**/playwright-report/
+**/blob-report/
+**/playwright/.cache/
+**/playwright/.auth/

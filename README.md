@@ -1,10 +1,23 @@
 # Sightline
 
-**Version 1**
+**Version 2**
 
 Sightline is a local platform for checking the UX of any website. You write the test case and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
 
-Version 1 runs on this machine, in headless Chromium, at one desktop size (1280×720). Cases and reusable blocks run in series, one after another.
+Version 2 still runs on this machine, in headless Chromium, at one desktop size (1280×720). Test cases run in series. A playbook can branch, and each branch runs to the end before the next branch starts.
+
+## What changed in Version 2
+
+Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
+
+- **Accounts and sessions.** Sign in once and reuse that browser session across the workflow. Methods are email and password, an email or SMS code from a mailbox you authorize, single sign-on with a test account, and a manual sign-in when a person has to finish in the browser.
+- **Labeled sign-in fields.** A site does not have to use the labels "username" and "password". Password can be left off. Secret values stay in an encrypted store, not in the workflow.
+- **Waits.** Pause after the page opens, or before a block, for a preset time or a custom number of seconds.
+- **Failure handling on interactions.** An interaction can stop the workflow or record the failure and continue. Version 1 always stopped.
+- **Playbook Builder.** Build a workflow on a canvas: drag blocks, connect them, configure them, save the graph, and run it. Execution order comes from the connections. Several outgoing connections are walked one branch at a time, depth-first.
+- **Collapsible panels.** The sidebar, and the block settings panel in the Playbook Builder, can be collapsed. The choice is remembered in the browser.
+
+Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work.
 
 ## Features
 
@@ -17,8 +30,9 @@ The dashboard shows how many cases you have, the result of the latest run, and r
 Each case has a name, a start URL, a description of the expected output, and a workflow. The workflow is a vertical chain:
 
 1. Sightline opens the start URL.
-2. Each block runs in order, top to bottom.
-3. Reorder blocks with the up and down controls.
+2. It can wait before the first block.
+3. Each block runs in order, top to bottom.
+4. Reorder blocks with the up and down controls.
 
 **Run this case** saves the case first, then runs only that case.
 
@@ -40,6 +54,7 @@ Every validation has:
 - a target element, when the check needs one (find it by role and name, visible text, field label, placeholder, test id, or CSS selector)
 - an expected value, when the check compares one
 - a timeout, in seconds
+- a wait before the check
 - failure handling: **stop the workflow**, or **record the failure and continue**
 
 ### Interaction blocks
@@ -50,7 +65,27 @@ Interactions do the work between checks:
 - go to a URL or path
 - remember the text of an element under a name, so a later block can use it
 
-An interaction that fails always stops the workflow.
+Each interaction has a timeout, a wait before it runs, and failure handling: stop the workflow, or record the failure and continue.
+
+### Accounts and sessions
+
+The **Accounts** screen stores a test account. A workflow only refers to that account. It does not store the password, the mailbox password, or the saved browser session.
+
+Sign-in methods:
+
+| Method | What Sightline does |
+| --- | --- |
+| Email and password | Fills the fields you labeled, then submits. A field can be marked secret. A password is optional. |
+| Email or SMS code | Fills the form, then reads the code from an IMAP mailbox or an HTTPS provider you configure. It does not bypass a second factor. |
+| Single sign-on | Clicks the provider button you name (Google, Microsoft, Okta, or another) and signs in with the test account. A challenge still falls through to the person at the machine. |
+| Manual sign-in | Opens a visible browser and waits, up to five minutes, for someone to finish signing in. |
+
+On an authentication block you choose:
+
+- **Reuse the signed-in session** or **sign in again**
+- if automatic sign-in cannot finish: **pause and ask**, or **stop**
+
+The session is checked against the live site. A saved file is not treated as proof that the user is still signed in. When a session expires, Sightline signs in again according to the block. Sessions are encrypted on disk. Reports never include passwords, codes, or session files.
 
 ### Reusable blocks
 
@@ -58,9 +93,26 @@ The **Blocks** screen stores a named sequence you can drop into any case. A bloc
 
 Write `{{name}}` anywhere a value should come from the case that uses the block. The case shows an input for each name. `{{startUrl}}` and `{{origin}}` are filled in automatically. Text saved with **Remember text** is available to later blocks in the same run.
 
-A saved block cannot contain another saved block in Version 1. Deleting a block that a case still uses is refused until you remove it from those cases.
+A saved block cannot contain another saved block. Deleting a block that a case still uses is refused until you remove it from those cases.
 
 **Save steps as a reusable block** on a test case copies that case's workflow into the library.
+
+### Playbook Builder
+
+**Playbooks** is a canvas for the same blocks the runner already knows how to execute. The library lists those blocks only.
+
+1. Drag a block onto the canvas, or click it to add it.
+2. Connect the handles from left to right. The connections decide the order, not the position on the canvas.
+3. Select a block to name it and set its fields.
+4. Save the playbook, then choose **Execute**.
+
+A block can connect to more than one next block. Sightline finishes the first branch, then runs the next branch. The first connection you draw is the first branch. A block that two branches both reach runs once, the first time a branch gets there. The run still uses one Chromium page, so branches do not run at the same time.
+
+Before a run, Sightline checks for a name, a full start URL, an expected outcome, a single starting block, required block settings, a loop, and any block left unconnected. An invalid playbook does not start.
+
+During a run each block shows waiting, running, passed, failed, skipped, or cancelled. Select a finished block for the duration, the start and finish times, the error, and the screenshot from the start and the end of that block. The same run is listed under **Reports**.
+
+**Arrange** lays a single path in a row and stacks branches under one another. Duplicate and delete apply to a block or to the whole playbook. Unsaved edits are marked, and leaving the page asks before discarding them.
 
 ### Reports
 
@@ -70,21 +122,23 @@ Each case in a report is marked matched or not matched, with:
 - the expected output beside what happened
 - the first failure
 - every block, marked pass, fail, fail-and-continued, or skipped
+- a wait, when the block paused before it ran
 - for a failure: expected value, actual value, the reason, the steps up to that failure, and a screenshot of the page
 - a screenshot of the page at the end of the case
+- for a sign-in: whether the session was reused, signed in fresh, or had to be signed in again, and why a sign-in failed
 
 Blocks that came from a saved block are labelled with that block's name.
 
 Runs are queued, so only one Chromium session runs at a time.
 
-## Planned for Version 2
+## Still planned
 
-Version 1 is the local prototype. Version 2 is where the platform grows beyond one machine and one straight line of blocks:
+These were named for a later version and are not in Version 2:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
 - more than one device size
-- joining blocks in parallel, not only in series
+- branches that run at the same time, each with its own page
 - a conversational workflow that turns a description into cases and expected outputs
 
 ## Requirements
@@ -127,41 +181,59 @@ Stop the app with Ctrl+C in the terminal that started it.
 
 The first visit creates `sightline/data/db.json` with one sample case that opens [example.com](https://example.com) and checks that the page text is there.
 
+Set `PORT` to move the API off 8787. Set `SIGHTLINE_DATA` to store cases, accounts, and sessions somewhere other than `sightline/data`.
+
 ## Build a case
 
 1. Open **Test cases** and choose **New case**.
 2. Name it, set the start URL (including `https://`), and describe the expected output.
-3. Add blocks with **+ Interaction**, **+ Validation**, or **Add a saved block**.
-4. Open a block with **Edit**. Set the element, the expected state, the timeout, and whether a failure should stop the workflow.
+3. Add blocks with **+ Interaction**, **+ Validation**, **+ Sign in**, or **Add a saved block**.
+4. Open a block with **Edit**. Set the element, the expected state, the timeout, the wait, and whether a failure should stop the workflow.
 5. Save the case, then choose **Run this case**.
 
 The report opens when the run finishes. A case needs at least one validation, so the report can say whether the outcome matched.
+
+To sign in, create the account under **Accounts** first, then add a sign-in block that points at it.
+
+## Build a playbook
+
+1. Open **Playbooks** and choose **New**.
+2. Name it, set the start URL, describe the expected outcome, and add an optional description.
+3. Add blocks from the library and connect them.
+4. Select each block and fill in its settings.
+5. Save, then choose **Execute**.
 
 ## Where data is stored
 
 | Path | Contents |
 | --- | --- |
-| `sightline/data/db.json` | Cases, saved blocks, and run reports |
+| `sightline/data/db.json` | Cases, saved blocks, playbooks, and run reports |
 | `sightline/data/screenshots/` | Page screenshots for each run |
+| `sightline/data/accounts.bin` | Encrypted account records |
+| `sightline/data/sessions/` | Encrypted browser sessions, one file per account |
+| `sightline/data/secret.key` | The key for those files. It stays on this machine. |
 
-Both paths are local and are left out of git. Anything you type into a case, including a password passed into a block input, is stored in `db.json` as plain text. That is fine on your own machine. Do not commit that file, and do not put real secrets in a case you plan to share.
+All of `sightline/data/` is local and is left out of git. Case text is still plain text inside `db.json`. Account secrets and sessions are encrypted, and they are not copied into reports. Do not commit the data folder, and do not put a real password in a case field you plan to share.
 
 ## Project layout
 
 ```
 sightline/
-  src/                 React app: dashboard, cases, blocks, reports
+  src/                 React app: dashboard, cases, blocks, accounts, playbooks, reports
   server/              Express API and the workflow runner
     orchestrator.ts    Runs a case's blocks in series and writes the report
+    playbook-runner.ts Runs a playbook graph, one branch at a time
+    auth/              Sign-in, session checks, and the headed manual step
     blocks/            Locators, interactions, and Playwright assertions
     schema.ts          Checks a case or saved block before it is stored
     store.ts           Reads and writes db.json
+    vault.ts           Encrypts accounts and sessions
   shared/              Types and block definitions used by the app and the API
-  data/                Local database and screenshots (not in git)
+  data/                Local database, sessions, and screenshots (not in git)
 automated-ux-testing/  A separate Playwright Test suite for the AEGIS dashboard
 ```
 
-The web app and the API share `shared/types.ts` and `shared/blocks.ts`, so a block means the same thing in the editor and in the runner.
+The web app and the API share `shared/types.ts`, `shared/blocks.ts`, and `shared/playbooks.ts`, so a block means the same thing in the editor and in the runner.
 
 ## Scripts
 
@@ -178,8 +250,9 @@ Run these from `sightline/`.
 - React 19 and Vite 6 for the interface
 - Express 4 for the API
 - Playwright (`@playwright/test`) for Chromium and for assertions
+- React Flow for the playbook canvas
 - TypeScript
-- A JSON file for storage, so Version 1 has no database to install
+- A JSON file for cases and reports, and encrypted files for accounts and sessions, so Version 2 has no database to install
 
 ## The AEGIS test suite
 

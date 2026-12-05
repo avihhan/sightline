@@ -3,12 +3,15 @@ import {
   INTERACTIONS,
   VALIDATION_TYPES,
   describeBlock,
+  formatDelay,
   inputsNeeded,
+  newAuth,
   newInteraction,
   newValidation,
 } from '@shared/blocks';
-import type { BuildingBlock, LibraryBlock, UseBlock, WorkflowStep } from '@shared/types';
+import type { BuildingBlock, LibraryBlock, PublicAccount, UseBlock, WorkflowStep } from '@shared/types';
 import { BlockEditor } from './BlockEditor';
+import { DelayField } from './DelayField';
 import { ThemedSelect } from './ThemedSelect';
 
 function newId(prefix: string) {
@@ -18,6 +21,7 @@ function newId(prefix: string) {
 function chip(step: WorkflowStep) {
   if (step.type === 'use') return { label: 'Saved block', tone: 'use' };
   if (step.type === 'validation') return { label: VALIDATION_TYPES[step.validation].label, tone: 'validation' };
+  if (step.type === 'authentication') return { label: 'Sign in', tone: 'authentication' };
   return { label: INTERACTIONS[step.kind].label, tone: 'interaction' };
 }
 
@@ -38,7 +42,7 @@ function UseNode({
       <ol className="inner-steps">
         {saved.steps.map((block) => (
           <li key={block.id} className={block.type}>
-            <span>{block.type === 'validation' ? 'Check' : 'Do'}</span>
+            <span>{block.type === 'validation' ? 'Check' : block.type === 'authentication' ? 'Auth' : 'Do'}</span>
             {describeBlock(block)}
           </li>
         ))}
@@ -58,6 +62,12 @@ function UseNode({
           ))}
         </div>
       ) : null}
+      <DelayField
+        label="Wait before this block"
+        hint="Sightline pauses for this long before the first step of the saved block."
+        value={step.delayMs ?? 0}
+        onChange={(delayMs) => onChange({ ...step, delayMs })}
+      />
     </div>
   );
 }
@@ -65,12 +75,14 @@ function UseNode({
 export function WorkflowEditor<T extends WorkflowStep>({
   steps,
   library,
+  accounts,
   allowSaved,
   startLabel,
   onChange,
 }: {
   steps: T[];
   library: LibraryBlock[];
+  accounts: PublicAccount[];
   allowSaved: boolean;
   startLabel?: string;
   onChange: (steps: T[]) => void;
@@ -118,7 +130,9 @@ export function WorkflowEditor<T extends WorkflowStep>({
         const saved = step.type === 'use' ? library.find((item) => item.id === step.libraryId) : undefined;
         const open = openId === step.id;
         const badge = chip(step);
-        const title = step.type === 'use' ? saved?.name ?? 'Missing saved block' : describeBlock(step as BuildingBlock);
+        const named =
+          step.type === 'authentication' ? accounts.find((account) => account.id === step.accountId)?.name : undefined;
+        const title = step.type === 'use' ? saved?.name ?? 'Missing saved block' : describeBlock(step as BuildingBlock, named);
         return (
           <div className={`node ${badge.tone}${open ? ' open' : ''}`} key={step.id}>
             <span className="node-dot">{index + 1}</span>
@@ -131,6 +145,10 @@ export function WorkflowEditor<T extends WorkflowStep>({
                     {step.onFailure === 'stop' ? 'Stops on fail' : 'Continues on fail'}
                   </span>
                 ) : null}
+                {step.type === 'authentication' ? (
+                  <span className="policy">{step.session === 'fresh' ? 'Signs in again' : 'Reuses session'}</span>
+                ) : null}
+                {step.delayMs ? <span className="policy delay">Waits {formatDelay(step.delayMs)}</span> : null}
                 <div className="node-actions">
                   <button type="button" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}>
                     ↑
@@ -160,7 +178,7 @@ export function WorkflowEditor<T extends WorkflowStep>({
               {step.type === 'use' ? (
                 <UseNode step={step} saved={saved} onChange={(next) => replace(step.id, next)} />
               ) : open ? (
-                <BlockEditor block={step} onChange={(next) => replace(step.id, next)} />
+                <BlockEditor block={step} accounts={accounts} onChange={(next) => replace(step.id, next)} />
               ) : null}
             </div>
           </div>
@@ -175,6 +193,9 @@ export function WorkflowEditor<T extends WorkflowStep>({
           </button>
           <button type="button" className="button quiet" onClick={() => add(newValidation(newId('val')))}>
             + Validation
+          </button>
+          <button type="button" className="button quiet" onClick={() => add(newAuth(newId('auth')))}>
+            + Sign in
           </button>
           {allowSaved ? (
             <ThemedSelect

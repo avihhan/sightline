@@ -1,3 +1,4 @@
+import { formatDelay } from '@shared/blocks';
 import type { CaseResult, RunReport, StepLog } from '@shared/types';
 
 function when(value: string) {
@@ -19,7 +20,23 @@ function kindLabel(step: StepLog) {
   if (step.kind === 'validation') return 'Validation';
   if (step.kind === 'interaction') return 'Interaction';
   if (step.kind === 'navigate') return 'Start';
+  if (step.kind === 'authentication') return 'Sign in';
   return null;
+}
+
+function authOutcome(outcome: string) {
+  switch (outcome) {
+    case 'reused':
+      return 'Signed-in session reused';
+    case 'reauthenticated':
+      return 'Session had expired and was signed in again';
+    case 'assisted':
+      return 'Someone finished signing in';
+    case 'failed':
+      return 'Sign-in failed';
+    default:
+      return 'Signed in';
+  }
 }
 
 function Step({ step }: { step: StepLog }) {
@@ -36,6 +53,12 @@ function Step({ step }: { step: StepLog }) {
             <span className="step-time">{(step.durationMs / 1000).toFixed(1)}s</span>
           ) : null}
         </p>
+
+        {step.waitedMs ? (
+          <p className="detail quiet">
+            Waited {formatDelay(step.waitedMs)} {step.kind === 'navigate' ? 'after the page opened' : 'before this step'}.
+          </p>
+        ) : null}
 
         {step.status === 'passed' && step.actual && step.kind !== 'validation' ? (
           <p className="detail quiet">{step.actual}</p>
@@ -153,6 +176,12 @@ export function Reports({
                   </header>
                   <p className="url">{result.startUrl}</p>
                   <Counts result={result} />
+                  {result.authentication ? (
+                    <p className="meta">
+                      {authOutcome(result.authentication.outcome)} · {result.authentication.account} ·{' '}
+                      {result.authentication.attempts} sign-in attempt{result.authentication.attempts === 1 ? '' : 's'}
+                    </p>
+                  ) : null}
                   <div className="compare">
                     <section>
                       <h3>Expected output</h3>

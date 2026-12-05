@@ -1,4 +1,4 @@
-import { INTERACTIONS, VALIDATION_TYPES, inputsNeeded } from '../shared/blocks.ts';
+import { INTERACTIONS, MAX_DELAY_MS, VALIDATION_TYPES, inputsNeeded } from '../shared/blocks.ts';
 import type {
   BuildingBlock,
   ElementTarget,
@@ -7,6 +7,7 @@ import type {
   TestCase,
   WorkflowStep,
 } from '../shared/types.ts';
+import { getAccount } from './accounts.ts';
 
 const TARGET_BY = new Set<TargetBy>(['role', 'text', 'label', 'placeholder', 'testid', 'css']);
 const MAX_TIMEOUT = 120_000;
@@ -21,6 +22,13 @@ function timeout(value: unknown, fallback: number) {
   const number = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(number) || number <= 0) return fallback;
   return Math.min(Math.round(number), MAX_TIMEOUT);
+}
+
+/** A delay in milliseconds. Anything missing, negative, or not a number means no wait. */
+function delay(value: unknown) {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number) || number <= 0) return 0;
+  return Math.min(Math.round(number), MAX_DELAY_MS);
 }
 
 function blockId(raw: Raw, prefix: string, index: number) {
@@ -82,6 +90,21 @@ export function cleanBlock(input: unknown, index: number, where: string): Buildi
       value: condition.valueLabel ? value : '',
       timeoutMs: timeout(raw.timeoutMs, 5_000),
       onFailure: raw.onFailure === 'continue' ? 'continue' : 'stop',
+      delayMs: delay(raw.delayMs),
+    };
+  }
+
+  if (raw.type === 'authentication') {
+    const accountId = text(raw.accountId);
+    if (!accountId) throw new Error(`${where} needs a test account. Add one on the Accounts screen.`);
+    if (!getAccount(accountId)) throw new Error(`${where} uses a test account that no longer exists.`);
+    return {
+      id: blockId(raw, 'auth', index),
+      type: 'authentication',
+      accountId,
+      session: raw.session === 'fresh' ? 'fresh' : 'reuse',
+      fallback: raw.fallback === 'stop' ? 'stop' : 'pause',
+      delayMs: delay(raw.delayMs),
     };
   }
 
@@ -103,6 +126,8 @@ export function cleanBlock(input: unknown, index: number, where: string): Buildi
       target: cleanTarget(raw.target, spec.target, where),
       value: kind === 'fill' ? value : value.trim(),
       timeoutMs: timeout(raw.timeoutMs, 10_000),
+      delayMs: delay(raw.delayMs),
+      onFailure: raw.onFailure === 'continue' ? 'continue' : 'stop',
     };
   }
 
@@ -124,7 +149,7 @@ function cleanSteps(input: unknown, library: LibraryBlock[]): WorkflowStep[] {
       if (!value.trim()) throw new Error(`${where} (“${saved.name}”) needs a value for {{${name}}}.`);
       inputs[name] = value;
     }
-    return { id: blockId(raw, 'use', index), type: 'use', libraryId: saved.id, inputs };
+    return { id: blockId(raw, 'use', index), type: 'use', libraryId: saved.id, inputs, delayMs: delay(raw.delayMs) };
   });
 }
 
@@ -164,6 +189,7 @@ export function cleanCase(input: unknown, id: string, library: LibraryBlock[]): 
     name,
     startUrl: httpUrl(text(body.startUrl)),
     expectedOutput,
+    startDelayMs: delay(body.startDelayMs),
     steps,
     updatedAt: new Date().toISOString(),
   };

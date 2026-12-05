@@ -1,4 +1,5 @@
 import type {
+  AuthBlock,
   BuildingBlock,
   ElementTarget,
   InteractionBlock,
@@ -155,6 +156,32 @@ export const ROLES = [
 
 export const BUILT_IN_VARIABLES = ['startUrl', 'origin'];
 
+/** The longest a single delay can be. */
+export const MAX_DELAY_MS = 5 * 60 * 1000;
+
+export const DELAY_PRESETS: { ms: number; label: string }[] = [
+  { ms: 0, label: 'No wait' },
+  { ms: 1_000, label: '1 second' },
+  { ms: 2_000, label: '2 seconds' },
+  { ms: 3_000, label: '3 seconds' },
+  { ms: 5_000, label: '5 seconds' },
+  { ms: 10_000, label: '10 seconds' },
+  { ms: 15_000, label: '15 seconds' },
+  { ms: 30_000, label: '30 seconds' },
+  { ms: 60_000, label: '1 minute' },
+  { ms: 120_000, label: '2 minutes' },
+  { ms: 300_000, label: '5 minutes' },
+];
+
+export function formatDelay(ms: number): string {
+  if (ms < 1_000) return `${ms} ms`;
+  const seconds = ms / 1_000;
+  if (seconds < 60) return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds - minutes * 60);
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+}
+
 export const DEFAULT_VALIDATION_TIMEOUT = 5_000;
 export const DEFAULT_INTERACTION_TIMEOUT = 10_000;
 
@@ -175,7 +202,12 @@ export function newInteraction(id: string): InteractionBlock {
     target: emptyTarget('button'),
     value: '',
     timeoutMs: DEFAULT_INTERACTION_TIMEOUT,
+    onFailure: 'stop',
   };
+}
+
+export function newAuth(id: string): AuthBlock {
+  return { id, type: 'authentication', accountId: '', session: 'reuse', fallback: 'pause' };
 }
 
 export function newValidation(id: string): ValidationBlock {
@@ -314,8 +346,15 @@ export function describeInteraction(block: InteractionBlock): string {
   }
 }
 
-export function describeBlock(block: BuildingBlock): string {
-  return block.type === 'validation' ? describeValidation(block) : describeInteraction(block);
+export function describeAuthentication(block: AuthBlock, accountName?: string): string {
+  const who = accountName ? ` for ${accountName}` : '';
+  return block.session === 'fresh' ? `Sign in again${who}` : `Use the signed-in session${who}`;
+}
+
+export function describeBlock(block: BuildingBlock, accountName?: string): string {
+  if (block.type === 'validation') return describeValidation(block);
+  if (block.type === 'authentication') return describeAuthentication(block, accountName);
+  return describeInteraction(block);
 }
 
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][\w]*)\s*\}\}/g;
@@ -325,6 +364,7 @@ export function placeholdersIn(text: string): string[] {
 }
 
 function blockStrings(block: BuildingBlock): string[] {
+  if (block.type === 'authentication') return [];
   const strings = [block.value, block.target?.value ?? ''];
   if (block.type === 'validation') strings.push(block.key);
   return strings;
@@ -354,6 +394,7 @@ export function fillPlaceholders(text: string, variables: Record<string, string>
 }
 
 export function resolveBlock<T extends BuildingBlock>(block: T, variables: Record<string, string>): T {
+  if (block.type === 'authentication') return block;
   const target = block.target ? { ...block.target, value: fillPlaceholders(block.target.value, variables) } : null;
   if (block.type === 'validation') {
     return {

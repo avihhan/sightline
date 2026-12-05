@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { newValidation } from '@shared/blocks';
-import type { BuildingBlock, LibraryBlock, TestCase, WorkflowStep } from '@shared/types';
+import type { BuildingBlock, LibraryBlock, PublicAccount, TestCase, WorkflowStep } from '@shared/types';
 import { api } from '../api';
+import { DelayField } from '../components/DelayField';
 import { WorkflowEditor } from '../components/WorkflowEditor';
 
 function blank(): TestCase {
@@ -10,6 +11,7 @@ function blank(): TestCase {
     name: '',
     startUrl: 'https://',
     expectedOutput: '',
+    startDelayMs: 0,
     steps: [newValidation(`val_${crypto.randomUUID().slice(0, 8)}`)],
     updatedAt: '',
   };
@@ -24,12 +26,15 @@ function flatten(steps: WorkflowStep[], library: LibraryBlock[]): BuildingBlock[
     if (step.type !== 'use') return [step];
     const saved = library.find((item) => item.id === step.libraryId);
     if (!saved) return [];
-    return saved.steps.map((block) => {
+    return saved.steps.map((block, position) => {
+      // A wait set on the saved block's place in the case stays before its first step.
+      const delayMs = (block.delayMs ?? 0) + (position === 0 ? (step.delayMs ?? 0) : 0);
+      if (block.type === 'authentication') return { ...block, id: `auth_${crypto.randomUUID().slice(0, 8)}`, delayMs };
       const target = block.target ? { ...block.target, value: withInputs(block.target.value, step.inputs) } : null;
       const id = `${block.type === 'validation' ? 'val' : 'act'}_${crypto.randomUUID().slice(0, 8)}`;
       return block.type === 'validation'
-        ? { ...block, id, target, key: withInputs(block.key, step.inputs), value: withInputs(block.value, step.inputs) }
-        : { ...block, id, target, value: withInputs(block.value, step.inputs) };
+        ? { ...block, id, delayMs, target, key: withInputs(block.key, step.inputs), value: withInputs(block.value, step.inputs) }
+        : { ...block, id, delayMs, target, value: withInputs(block.value, step.inputs) };
     });
   });
 }
@@ -37,6 +42,7 @@ function flatten(steps: WorkflowStep[], library: LibraryBlock[]): BuildingBlock[
 export function Cases({
   cases,
   library,
+  accounts,
   running,
   onSaved,
   onRun,
@@ -44,6 +50,7 @@ export function Cases({
 }: {
   cases: TestCase[];
   library: LibraryBlock[];
+  accounts: PublicAccount[];
   running: boolean;
   onSaved: () => Promise<void>;
   onRun: (id: string) => void;
@@ -80,6 +87,7 @@ export function Cases({
             name: draft.name,
             startUrl: draft.startUrl,
             expectedOutput: draft.expectedOutput,
+            startDelayMs: draft.startDelayMs ?? 0,
             steps: draft.steps,
           });
       await onSaved();
@@ -173,6 +181,12 @@ export function Cases({
               placeholder="https://"
             />
           </label>
+          <DelayField
+            label="Wait after the page opens"
+            hint="Sightline pauses this long on the start page before the first step."
+            value={draft.startDelayMs ?? 0}
+            onChange={(startDelayMs) => setDraft({ ...draft, startDelayMs })}
+          />
           <label>
             Expected output
             <textarea
@@ -209,11 +223,15 @@ export function Cases({
                 )
               ) : null}
             </div>
-            <p className="hint">Blocks run top to bottom after the start URL opens.</p>
+            <p className="hint">
+              Blocks run top to bottom. A sign-in block establishes a session once; later workflows reuse it while the
+              application still accepts it.
+            </p>
             {notice ? <p className="notice">{notice}</p> : null}
             <WorkflowEditor
               steps={draft.steps}
               library={library}
+              accounts={accounts}
               allowSaved
               startLabel={`Open ${draft.startUrl || 'the start URL'}`}
               onChange={(steps) => setDraft({ ...draft, steps })}

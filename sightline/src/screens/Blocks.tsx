@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { inputsNeeded, newInteraction } from '@shared/blocks';
-import type { LibraryBlock, TestCase } from '@shared/types';
+import type { LibraryBlock, PublicAccount, TestCase } from '@shared/types';
 import { api } from '../api';
 import { WorkflowEditor } from '../components/WorkflowEditor';
 
@@ -17,11 +17,13 @@ function blank(): LibraryBlock {
 export function Blocks({
   library,
   cases,
+  accounts,
   onSaved,
   onError,
 }: {
   library: LibraryBlock[];
   cases: TestCase[];
+  accounts: PublicAccount[];
   onSaved: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
@@ -142,6 +144,7 @@ export function Blocks({
             <WorkflowEditor
               steps={draft.steps}
               library={library}
+              accounts={accounts}
               allowSaved={false}
               onChange={(steps) => setDraft({ ...draft, steps })}
             />

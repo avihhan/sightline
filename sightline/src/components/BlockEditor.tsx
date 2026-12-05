@@ -5,13 +5,18 @@ import {
   emptyTarget,
 } from '@shared/blocks';
 import type {
+  AuthBlock,
+  AuthFallback,
   BuildingBlock,
   FailureMode,
   InteractionBlock,
   InteractionKind,
+  PublicAccount,
+  SessionBehavior,
   ValidationBlock,
   ValidationType,
 } from '@shared/types';
+import { DelayField } from './DelayField';
 import { TargetEditor } from './TargetEditor';
 import { ThemedSelect } from './ThemedSelect';
 
@@ -171,22 +176,111 @@ function InteractionFields({ block, onChange }: { block: InteractionBlock; onCha
           </label>
         ) : null}
         <TimeoutField value={block.timeoutMs} onChange={(timeoutMs) => onChange({ ...block, timeoutMs })} />
+        <div className="field-row compact">
+          <span className="field-label">If it fails</span>
+          <ThemedSelect
+            label="If it fails"
+            value={block.onFailure ?? 'stop'}
+            options={[
+              { value: 'stop', label: 'Stop the workflow' },
+              { value: 'continue', label: 'Record it and continue' },
+            ]}
+            onChange={(onFailure) => onChange({ ...block, onFailure: onFailure as FailureMode })}
+          />
+        </div>
       </div>
     </>
   );
 }
 
-export function BlockEditor({ block, onChange }: { block: BuildingBlock; onChange: (block: BuildingBlock) => void }) {
+function AuthFields({
+  block,
+  accounts,
+  onChange,
+}: {
+  block: AuthBlock;
+  accounts: PublicAccount[];
+  onChange: (block: AuthBlock) => void;
+}) {
+  return (
+    <>
+      <div className="field-row">
+        <span className="field-label">Test account</span>
+        {accounts.length === 0 ? (
+          <p className="field-hint">Add a test account on the Accounts screen. Its password is stored there, not in this workflow.</p>
+        ) : (
+          <ThemedSelect
+            label="Test account"
+            value={block.accountId}
+            placeholder="Choose an account"
+            options={accounts.map((account) => ({ value: account.id, label: `${account.name} · ${account.origin}` }))}
+            onChange={(accountId) => onChange({ ...block, accountId })}
+          />
+        )}
+      </div>
+      <div className="field-grid">
+        <div className="field-row">
+          <span className="field-label">Session</span>
+          <ThemedSelect
+            label="Session"
+            value={block.session}
+            options={[
+              { value: 'reuse', label: 'Reuse the signed-in session' },
+              { value: 'fresh', label: 'Always sign in again' },
+            ]}
+            onChange={(session) => onChange({ ...block, session: session as SessionBehavior })}
+          />
+        </div>
+        <div className="field-row">
+          <span className="field-label">If automatic sign-in cannot finish</span>
+          <ThemedSelect
+            label="If automatic sign-in cannot finish"
+            value={block.fallback}
+            options={[
+              { value: 'pause', label: 'Pause and ask me' },
+              { value: 'stop', label: 'Stop and report the failure' },
+            ]}
+            onChange={(fallback) => onChange({ ...block, fallback: fallback as AuthFallback })}
+          />
+        </div>
+      </div>
+      <p className="field-hint">
+        This block asks the session manager for a signed-in browser. While the application still accepts that session,
+        later workflows reuse it instead of logging in again.
+      </p>
+    </>
+  );
+}
+
+export function BlockEditor({
+  block,
+  accounts,
+  onChange,
+}: {
+  block: BuildingBlock;
+  accounts: PublicAccount[];
+  onChange: (block: BuildingBlock) => void;
+}) {
   return (
     <div className="block-editor">
       {block.type === 'validation' ? (
         <ValidationFields block={block} onChange={onChange} />
+      ) : block.type === 'authentication' ? (
+        <AuthFields block={block} accounts={accounts} onChange={onChange} />
       ) : (
         <InteractionFields block={block} onChange={onChange} />
       )}
-      <p className="field-hint">
-        Use <code>{'{{name}}'}</code> in any value to take it from a block input or from text remembered earlier.
-      </p>
+      <DelayField
+        label="Wait before this step"
+        hint="Sightline pauses for this long, then runs the step. Use it when the page needs time to settle."
+        value={block.delayMs ?? 0}
+        onChange={(delayMs) => onChange({ ...block, delayMs })}
+      />
+      {block.type === 'authentication' ? null : (
+        <p className="field-hint">
+          Use <code>{'{{name}}'}</code> in any value to take it from a block input or from text remembered earlier.
+        </p>
+      )}
     </div>
   );
 }

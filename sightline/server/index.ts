@@ -1,20 +1,33 @@
 import express from 'express';
 import path from 'path';
 import { DESKTOP_VIEWPORT } from '../shared/types.ts';
+import { validatePlaybook, executionOrder } from '../shared/playbooks.ts';
+import { deleteAccount, getAccount, listAccounts, saveAccount } from './accounts.ts';
+import { currentPrompt, sendSignal } from './auth/prompt.ts';
 import { runCases } from './orchestrator.ts';
+import { cancelPlaybookRun, livePlaybookRun, playbookRunReport, runPlaybook } from './playbook-runner.ts';
+import { cleanPlaybook } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
+import { deleteSession } from './sessions.ts';
 import {
   casesUsing,
   dataDir,
   deleteCase,
   deleteLibraryBlock,
+  deletePlaybook,
+  getPlaybook,
+  getPlaybookRun,
   getRun,
+  latestPlaybookRun,
   listCases,
   listLibrary,
+  listPlaybooks,
   listRuns,
   migrate,
   saveCase,
   saveLibraryBlock,
+  savePlaybook,
+  savePlaybookRun,
   saveRun,
 } from './store.ts';
 
@@ -97,6 +110,86 @@ app.delete('/api/library/:id', (req, res) => {
   res.status(204).end();
 });
 
+function accountInUse(accountId: string) {
+  const names: string[] = [];
+  for (const testCase of listCases()) {
+    const used = testCase.steps.some((step) => {
+      if (step.type === 'authentication') return step.accountId === accountId;
+      if (step.type !== 'use') return false;
+      return listLibrary()
+        .find((block) => block.id === step.libraryId)
+        ?.steps.some((inner) => inner.type === 'authentication' && inner.accountId === accountId);
+    });
+    if (used) names.push(testCase.name);
+  }
+  for (const block of listLibrary()) {
+    if (block.steps.some((step) => step.type === 'authentication' && step.accountId === accountId)) names.push(block.name);
+  }
+  return names;
+}
+
+app.get('/api/accounts', (_req, res) => {
+  try {
+    res.json(listAccounts());
+  } catch (error) {
+    res.status(500).json({ error: message(error, 'Accounts could not be read.') });
+  }
+});
+
+app.post('/api/accounts', (req, res) => {
+  try {
+    const id = `acct_${crypto.randomUUID().slice(0, 8)}`;
+    res.status(201).json(saveAccount(req.body, id));
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not save the account.') });
+  }
+});
+
+app.put('/api/accounts/:id', (req, res) => {
+  try {
+    if (!getAccount(req.params.id)) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    res.json(saveAccount(req.body, req.params.id));
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not save the account.') });
+  }
+});
+
+app.delete('/api/accounts/:id', (req, res) => {
+  const users = accountInUse(req.params.id);
+  if (users.length > 0) {
+    res.status(409).json({ error: `This account is used by ${users.map((name) => `“${name}”`).join(', ')}. Remove it from those workflows first.` });
+    return;
+  }
+  deleteAccount(req.params.id);
+  res.status(204).end();
+});
+
+app.delete('/api/accounts/:id/session', (req, res) => {
+  if (!getAccount(req.params.id)) {
+    res.status(404).json({ error: 'Account not found.' });
+    return;
+  }
+  deleteSession(req.params.id);
+  res.status(204).end();
+});
+
+app.get('/api/auth/status', (_req, res) => {
+  res.json(currentPrompt());
+});
+
+app.post('/api/auth/continue', (_req, res) => {
+  sendSignal('continue');
+  res.status(204).end();
+});
+
+app.post('/api/auth/cancel', (_req, res) => {
+  sendSignal('cancel');
+  res.status(204).end();
+});
+
 app.get('/api/runs', (_req, res) => {
   res.json(listRuns());
 });
@@ -140,7 +233,117 @@ app.post('/api/runs', (req, res) => {
   });
 });
 
-const port = 8787;
+app.get('/api/playbooks', (_req, res) => {
+  res.json(listPlaybooks());
+});
+
+app.post('/api/playbooks', (req, res) => {
+  try {
+    const playbook = cleanPlaybook(req.body, `playbook_${crypto.randomUUID().slice(0, 8)}`);
+    res.status(201).json(savePlaybook(playbook));
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not save the playbook.') });
+  }
+});
+
+app.put('/api/playbooks/:id', (req, res) => {
+  try {
+    if (!getPlaybook(req.params.id)) {
+      res.status(404).json({ error: 'Playbook not found.' });
+      return;
+    }
+    res.json(savePlaybook(cleanPlaybook(req.body, req.params.id)));
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not save the playbook.') });
+  }
+});
+
+app.delete('/api/playbooks/:id', (req, res) => {
+  deletePlaybook(req.params.id);
+  res.status(204).end();
+});
+
+app.post('/api/playbooks/:id/duplicate', (req, res) => {
+  const playbook = getPlaybook(req.params.id);
+  if (!playbook) {
+    res.status(404).json({ error: 'Playbook not found.' });
+    return;
+  }
+  const ids = new Map(playbook.nodes.map((node) => [node.id, `node_${crypto.randomUUID().slice(0, 8)}`]));
+  const copy = cleanPlaybook(
+    {
+      ...playbook,
+      name: `${playbook.name} copy`,
+      nodes: playbook.nodes.map((node) => {
+        const id = ids.get(node.id) ?? node.id;
+        return { ...node, id, block: { ...node.block, id } };
+      }),
+      edges: playbook.edges.map((edge) => ({
+        id: `edge_${crypto.randomUUID().slice(0, 8)}`,
+        source: ids.get(edge.source),
+        target: ids.get(edge.target),
+      })),
+    },
+    `playbook_${crypto.randomUUID().slice(0, 8)}`,
+  );
+  res.status(201).json(savePlaybook(copy));
+});
+
+app.get('/api/playbooks/:id/run', (req, res) => {
+  const run = latestPlaybookRun(req.params.id);
+  res.json(run);
+});
+
+app.get('/api/playbook-runs/:id', (req, res) => {
+  const run = livePlaybookRun(req.params.id) ?? getPlaybookRun(req.params.id);
+  if (!run) {
+    res.status(404).json({ error: 'Playbook run not found.' });
+    return;
+  }
+  res.json(run);
+});
+
+app.post('/api/playbook-runs/:id/cancel', (req, res) => {
+  cancelPlaybookRun(req.params.id);
+  res.status(204).end();
+});
+
+app.post('/api/playbooks/:id/run', (req, res) => {
+  const playbook = getPlaybook(req.params.id);
+  if (!playbook) {
+    res.status(404).json({ error: 'Playbook not found.' });
+    return;
+  }
+  const issues = validatePlaybook(playbook);
+  for (const node of playbook.nodes) {
+    if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
+      issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });
+    }
+  }
+  if (issues.length) {
+    res.status(400).json({ error: 'This playbook cannot run yet.', issues });
+    return;
+  }
+  const id = `run_${crypto.randomUUID().slice(0, 8)}`;
+  const order = executionOrder(playbook);
+  savePlaybookRun({
+    id,
+    playbookId: playbook.id,
+    playbookName: playbook.name,
+    startedAt: new Date().toISOString(),
+    status: 'running',
+    nodes: order.map((node) => ({ nodeId: node.id, status: 'waiting' as const })),
+  });
+  res.json({ runId: id });
+  enqueue(async () => {
+    const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
+    saveRun(playbookRunReport(playbook, run));
+  }).catch((error) => {
+    console.error(message(error, 'The playbook run failed.'));
+  });
+});
+
+const port = Number(process.env.PORT) || 8787;
 app.listen(port, '127.0.0.1', () => {
   console.log(`Sightline API on http://127.0.0.1:${port}`);
 });

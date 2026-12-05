@@ -9,15 +9,18 @@ import type {
   TestCase,
   WorkflowStep,
 } from '../shared/types.ts';
+import type { Playbook, PlaybookRun } from '../shared/playbooks.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const dataDir = path.join(root, 'data');
+export const dataDir = process.env.SIGHTLINE_DATA ? path.resolve(process.env.SIGHTLINE_DATA) : path.join(root, 'data');
 const dbPath = path.join(dataDir, 'db.json');
 
 type Database = {
   cases: TestCase[];
   library: LibraryBlock[];
   runs: RunReport[];
+  playbooks: Playbook[];
+  playbookRuns: PlaybookRun[];
 };
 
 const seed: Database = {
@@ -56,6 +59,8 @@ const seed: Database = {
   ],
   library: [],
   runs: [],
+  playbooks: [],
+  playbookRuns: [],
 };
 
 type LegacyAction = { id: string; kind: string; target: string; value: string };
@@ -124,6 +129,8 @@ export function readDb(): Database {
     cases: (parsed.cases ?? []).map(migrateCase),
     library: parsed.library ?? [],
     runs: parsed.runs ?? [],
+    playbooks: parsed.playbooks ?? [],
+    playbookRuns: parsed.playbookRuns ?? [],
   };
 }
 
@@ -193,4 +200,48 @@ export function saveRun(run: RunReport) {
   db.runs.unshift(run);
   writeDb(db);
   return run;
+}
+
+export function listPlaybooks() {
+  return readDb().playbooks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function getPlaybook(id: string) {
+  return readDb().playbooks.find((playbook) => playbook.id === id) ?? null;
+}
+
+export function savePlaybook(playbook: Playbook) {
+  const db = readDb();
+  const index = db.playbooks.findIndex((item) => item.id === playbook.id);
+  if (index === -1) db.playbooks.push(playbook);
+  else db.playbooks[index] = playbook;
+  writeDb(db);
+  return playbook;
+}
+
+export function deletePlaybook(id: string) {
+  const db = readDb();
+  db.playbooks = db.playbooks.filter((playbook) => playbook.id !== id);
+  writeDb(db);
+}
+
+export function savePlaybookRun(run: PlaybookRun) {
+  const db = readDb();
+  const index = db.playbookRuns.findIndex((item) => item.id === run.id);
+  if (index === -1) db.playbookRuns.unshift(run);
+  else db.playbookRuns[index] = run;
+  writeDb(db);
+  return run;
+}
+
+export function getPlaybookRun(id: string) {
+  return readDb().playbookRuns.find((run) => run.id === id) ?? null;
+}
+
+export function latestPlaybookRun(playbookId: string) {
+  return (
+    readDb()
+      .playbookRuns.filter((run) => run.playbookId === playbookId)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null
+  );
 }

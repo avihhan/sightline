@@ -1,7 +1,7 @@
 {
   "name": "sightline",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n web,api -c cyan,magenta \"vite\" \"tsx watch server/index.ts\"",
@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "@playwright/test": "^1.65.2",
+    "@xyflow/react": "^13.0.3",
     "express": "^4.21.2",
+    "imapflow": "^2.12.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

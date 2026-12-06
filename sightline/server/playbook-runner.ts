@@ -10,7 +10,7 @@ import { SessionRuntime } from './auth/runtime.ts';
 import { runInteraction } from './blocks/interaction.ts';
 import { cleanError } from './blocks/locator.ts';
 import { runValidation } from './blocks/validation.ts';
-import { dataDir } from './store.ts';
+import { dataDir, listLibrary } from './store.ts';
 
 const viewport = { width: DESKTOP_VIEWPORT.width, height: DESKTOP_VIEWPORT.height };
 
@@ -44,7 +44,7 @@ function redact(value: string, secrets: string[]) {
  * finished, including that whole branch, before the next connection starts.
  */
 export async function runPlaybook(playbook: Playbook, runId: string, onProgress: (run: PlaybookRun) => void): Promise<PlaybookRun> {
-  const issues = validatePlaybook(playbook);
+  const issues = validatePlaybook(playbook, listLibrary());
   for (const node of playbook.nodes) {
     if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
       issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });
@@ -54,7 +54,7 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
     throw new Error(issues.map((issue) => issue.message).join(' '));
   }
   const order = executionOrder(playbook);
-  if (order.length !== playbook.nodes.length) {
+  if (order.length === 0) {
     throw new Error('The playbook is not one connected workflow.');
   }
 
@@ -140,15 +140,15 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
         result.status = 'passed';
         result.message = outcome.message;
       } catch (error) {
+        const halt = error instanceof BlockFailure ? error.halt : stopsOnFailure(node);
         result.status = 'failed';
         result.error = hide(cleanError(error));
         result.endScreenshot = await shot(page, `${node.id}-end`);
         result.finishedAt = new Date().toISOString();
         result.durationMs = Date.now() - began;
-        const stop = stopsOnFailure(node);
-        for (const later of run.nodes.slice(index + 1)) later.status = stop ? 'skipped' : later.status;
+        for (const later of run.nodes.slice(index + 1)) later.status = halt ? 'skipped' : later.status;
         publish(run, onProgress);
-        if (stop) break;
+        if (halt) break;
         continue;
       }
       result.endScreenshot = await shot(page, `${node.id}-end`);
@@ -174,7 +174,7 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
 
 function stopsOnFailure(node: PlaybookNode) {
   const block = node.block;
-  if (block.type === 'wait') return false;
+  if (block.type === 'wait' || block.type === 'saved') return false;
   if (block.type === 'authentication') return true;
   return block.onFailure !== 'continue';
 }
@@ -187,11 +187,63 @@ async function runNode(
   secrets: string[],
 ): Promise<{ page: Page; message?: string }> {
   const block = node.block;
+  if (block.type === 'saved') return runSaved(page, block, runtime, variables, secrets);
   if (block.type !== 'wait' && block.delayMs) await page.waitForTimeout(block.delayMs);
   if (block.type === 'wait') {
     await page.waitForTimeout(block.delayMs);
     return { page, message: `Waited ${Math.round(block.delayMs / 100) / 10}s.` };
   }
+  return runBuilding(page, block, runtime, variables, secrets);
+}
+
+async function runSaved(
+  page: Page,
+  block: Extract<PlaybookNode['block'], { type: 'saved' }>,
+  runtime: SessionRuntime,
+  variables: Record<string, string>,
+  secrets: string[],
+): Promise<{ page: Page; message?: string }> {
+  const saved = listLibrary().find((item) => item.id === block.libraryId);
+  if (!saved) throw new BlockFailure('This saved block has been deleted.', true);
+  const scoped = { ...variables, ...block.inputs };
+  const notes: string[] = [];
+  let continuedFailure = false;
+  if (block.delayMs) await page.waitForTimeout(block.delayMs);
+  for (const step of saved.steps) {
+    if (step.delayMs) await page.waitForTimeout(step.delayMs);
+    try {
+      const outcome = await runBuilding(page, step, runtime, scoped, secrets);
+      page = outcome.page;
+      if (outcome.message) notes.push(outcome.message);
+    } catch (error) {
+      const reason = cleanError(error);
+      notes.push(reason);
+      const halt = step.type === 'authentication' || step.onFailure !== 'continue';
+      if (halt) throw new BlockFailure(notes.join(' '), true);
+      continuedFailure = true;
+    }
+  }
+  const message = notes.filter(Boolean).join(' ') || `Ran ${saved.name}.`;
+  if (continuedFailure) throw new BlockFailure(message, false);
+  return { page, message };
+}
+
+class BlockFailure extends Error {
+  halt: boolean;
+
+  constructor(message: string, halt: boolean) {
+    super(message);
+    this.halt = halt;
+  }
+}
+
+async function runBuilding(
+  page: Page,
+  block: BuildingBlock,
+  runtime: SessionRuntime,
+  variables: Record<string, string>,
+  secrets: string[],
+): Promise<{ page: Page; message?: string }> {
   if (block.type === 'authentication') {
     const account = getAccount(block.accountId);
     if (!account) throw new Error('This sign-in block points at an account that has been deleted.');
@@ -206,7 +258,7 @@ async function runNode(
     if (!established.ok) throw new Error(established.detail || 'Sign-in failed.');
     return { page: established.page, message: established.detail };
   }
-  const resolved = resolveBlock(block as BuildingBlock, variables);
+  const resolved = resolveBlock(block, variables);
   if (resolved.type === 'validation') {
     const outcome = await runValidation(page, resolved);
     if (!outcome.passed) throw new Error(outcome.reason || outcome.actual);

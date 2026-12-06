@@ -129,8 +129,12 @@ async function fillCode(page: Page, code: string) {
   await field.waitFor({ state: 'visible', timeout: 20_000 });
   await field.fill(code);
   const button = page.getByRole('button', { name: /verify|continue|submit|sign in|confirm|open the demo/i }).first();
-  if (await button.isVisible().catch(() => false)) await button.click({ timeout: 10_000 });
+  if (await button.isVisible().catch(() => false)) await button.click({ timeout: 10_000, noWaitAfter: true });
   else await field.press('Enter');
+  const finished = await field.waitFor({ state: 'hidden', timeout: 12_000 }).then(() => true).catch(() => false);
+  if (!finished) {
+    throw new Error('The verification code was submitted, but the sign-in page did not finish.');
+  }
 }
 
 export async function submitPassword(page: Page, account: Account, attemptStarted: Date, codes: string[]) {

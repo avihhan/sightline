@@ -10,7 +10,7 @@ import { cleanPlaybook } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
 import { deleteSession } from './sessions.ts';
 import {
-  casesUsing,
+  playbooksUsing,
   dataDir,
   deleteCase,
   deleteLibraryBlock,
@@ -100,10 +100,10 @@ app.put('/api/library/:id', (req, res) => {
 });
 
 app.delete('/api/library/:id', (req, res) => {
-  const users = casesUsing(req.params.id);
+  const users = playbooksUsing(req.params.id);
   if (users.length > 0) {
-    const names = users.map((testCase) => `“${testCase.name}”`).join(', ');
-    res.status(409).json({ error: `This block is used by ${names}. Remove it from those cases first.` });
+    const names = users.map((playbook) => `“${playbook.name}”`).join(', ');
+    res.status(409).json({ error: `This block is used by ${names}. Remove it from those playbooks first.` });
     return;
   }
   deleteLibraryBlock(req.params.id);
@@ -112,15 +112,16 @@ app.delete('/api/library/:id', (req, res) => {
 
 function accountInUse(accountId: string) {
   const names: string[] = [];
-  for (const testCase of listCases()) {
-    const used = testCase.steps.some((step) => {
-      if (step.type === 'authentication') return step.accountId === accountId;
-      if (step.type !== 'use') return false;
+  for (const playbook of listPlaybooks()) {
+    const used = playbook.nodes.some((node) => {
+      const block = node.block;
+      if (block.type === 'authentication') return block.accountId === accountId;
+      if (block.type !== 'saved') return false;
       return listLibrary()
-        .find((block) => block.id === step.libraryId)
+        .find((item) => item.id === block.libraryId)
         ?.steps.some((inner) => inner.type === 'authentication' && inner.accountId === accountId);
     });
-    if (used) names.push(testCase.name);
+    if (used) names.push(playbook.name);
   }
   for (const block of listLibrary()) {
     if (block.steps.some((step) => step.type === 'authentication' && step.accountId === accountId)) names.push(block.name);
@@ -308,13 +309,65 @@ app.post('/api/playbook-runs/:id/cancel', (req, res) => {
   res.status(204).end();
 });
 
+app.post('/api/playbooks/run', async (req, res) => {
+  const playbooks = listPlaybooks();
+  if (playbooks.length === 0) {
+    res.status(400).json({ error: 'Save a playbook before running them.' });
+    return;
+  }
+  const library = listLibrary();
+  const issues = playbooks.flatMap((playbook) =>
+    validatePlaybook(playbook, library).map((issue) => ({ ...issue, message: `${playbook.name}: ${issue.message}` })),
+  );
+  if (issues.length) {
+    res.status(400).json({ error: 'A playbook cannot run yet.', issues });
+    return;
+  }
+  const startedAt = new Date().toISOString();
+  const reportId = `run_${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const results = await enqueue(async () => {
+      const collected = [];
+      for (const playbook of playbooks) {
+        const id = `run_${crypto.randomUUID().slice(0, 8)}`;
+        savePlaybookRun({
+          id,
+          playbookId: playbook.id,
+          playbookName: playbook.name,
+          startedAt: new Date().toISOString(),
+          status: 'running',
+          nodes: executionOrder(playbook).map((node) => ({ nodeId: node.id, status: 'waiting' as const })),
+        });
+        const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
+        collected.push(playbookRunReport(playbook, run).results[0]);
+      }
+      return collected;
+    });
+    const passed = results.filter((result) => result.status === 'passed').length;
+    const report = {
+      id: reportId,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      browser: 'chromium' as const,
+      viewport: DESKTOP_VIEWPORT,
+      passed,
+      failed: results.length - passed,
+      results,
+    };
+    saveRun(report);
+    res.json(report);
+  } catch (error) {
+    res.status(500).json({ error: message(error, 'The playbooks could not run.') });
+  }
+});
+
 app.post('/api/playbooks/:id/run', (req, res) => {
   const playbook = getPlaybook(req.params.id);
   if (!playbook) {
     res.status(404).json({ error: 'Playbook not found.' });
     return;
   }
-  const issues = validatePlaybook(playbook);
+  const issues = validatePlaybook(playbook, listLibrary());
   for (const node of playbook.nodes) {
     if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
       issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });

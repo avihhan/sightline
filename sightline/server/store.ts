@@ -175,9 +175,9 @@ export function saveLibraryBlock(block: LibraryBlock) {
   return block;
 }
 
-export function casesUsing(libraryId: string) {
-  return readDb().cases.filter((testCase) =>
-    testCase.steps.some((step) => step.type === 'use' && step.libraryId === libraryId),
+export function playbooksUsing(libraryId: string) {
+  return readDb().playbooks.filter((playbook) =>
+    playbook.nodes.some((node) => node.block.type === 'saved' && node.block.libraryId === libraryId),
   );
 }
 

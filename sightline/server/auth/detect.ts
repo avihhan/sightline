@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { Account } from '../accounts.ts';
 
-const LOGIN_PATH = /\/(login|log-in|signin|sign-in|sign_in)(\/|$|\?|#)/i;
+const LOGIN_PATH = /\/(login|log-in|signin|sign-in|sign_in|access)(\/|$|\?|#)/i;
 const IDENTITY_PROVIDER = /(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|(^|\.)okta\.com|(^|\.)oktapreview\.com)/i;
 
 export function checkUrl(account: Account): string {

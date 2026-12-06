@@ -88,6 +88,7 @@ export const api = {
   deletePlaybook: (id: string) => request<void>(`/api/playbooks/${id}`, { method: 'DELETE' }),
   duplicatePlaybook: (id: string) => request<Playbook>(`/api/playbooks/${id}/duplicate`, { method: 'POST' }),
   runPlaybook: (id: string) => request<{ runId: string }>(`/api/playbooks/${id}/run`, { method: 'POST' }),
+  runAllPlaybooks: () => request<RunReport>('/api/playbooks/run', { method: 'POST' }),
   playbookRun: (id: string) => request<PlaybookRun>(`/api/playbook-runs/${id}`),
   latestPlaybookRun: (id: string) => request<PlaybookRun | null>(`/api/playbooks/${id}/run`),
   cancelPlaybookRun: (id: string) => request<void>(`/api/playbook-runs/${id}/cancel`, { method: 'POST' }),

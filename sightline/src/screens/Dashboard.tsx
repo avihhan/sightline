@@ -1,4 +1,5 @@
-import type { RunReport, TestCase } from '@shared/types';
+import type { RunReport } from '@shared/types';
+import type { Playbook } from '@shared/playbooks';
 
 function when(value: string) {
   return new Date(value).toLocaleString(undefined, {
@@ -10,18 +11,18 @@ function when(value: string) {
 }
 
 export function Dashboard({
-  cases,
+  playbooks,
   runs,
   running,
   onRun,
-  onOpenCases,
+  onOpenPlaybooks,
   onOpenReport,
 }: {
-  cases: TestCase[];
+  playbooks: Playbook[];
   runs: RunReport[];
   running: boolean;
   onRun: () => void;
-  onOpenCases: () => void;
+  onOpenPlaybooks: () => void;
   onOpenReport: (runId: string) => void;
 }) {
   const latest = runs[0];
@@ -34,17 +35,17 @@ export function Dashboard({
       <header className="page-head">
         <div>
           <h1>Dashboard</h1>
-          <p>Write the cases, write what should happen, then run them in Chromium.</p>
+          <p>Build a playbook, write what should happen, then run it in Chromium.</p>
         </div>
-        <button className="button primary" onClick={onRun} disabled={running || cases.length === 0}>
-          {running ? 'Running in Chromium…' : 'Run all cases'}
+        <button className="button primary" onClick={onRun} disabled={running || playbooks.length === 0}>
+          {running ? 'Running in Chromium…' : 'Run all playbooks'}
         </button>
       </header>
 
       <section className="metrics">
         <article className="metric">
-          <span>Test cases</span>
-          <strong>{cases.length}</strong>
+          <span>Playbooks</span>
+          <strong>{playbooks.length}</strong>
         </article>
         <article className="metric">
           <span>Last run matched</span>
@@ -59,12 +60,12 @@ export function Dashboard({
       <section className="panel">
         <div className="panel-head">
           <h2>Recent reports</h2>
-          <button className="button quiet" onClick={onOpenCases}>
-            Edit cases
+          <button className="button quiet" onClick={onOpenPlaybooks}>
+            Edit playbooks
           </button>
         </div>
         {runs.length === 0 ? (
-          <p className="empty">Run a case and the report will land here, with the expected output beside what Chromium actually found.</p>
+          <p className="empty">Run a playbook and the report will land here, with the expected output beside what Chromium actually found.</p>
         ) : (
           <ul className="report-list">
             {runs.slice(0, 6).map((run) => (

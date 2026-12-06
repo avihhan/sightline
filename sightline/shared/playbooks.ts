@@ -3,12 +3,13 @@ import {
   describeBlock,
   emptyTarget,
   formatDelay,
+  inputsNeeded,
   newAuth,
   newInteraction,
   newValidation,
   MAX_DELAY_MS,
 } from './blocks.ts';
-import type { AuthBlock, BuildingBlock, InteractionBlock, InteractionKind, ValidationBlock, ValidationType } from './types.ts';
+import type { AuthBlock, BuildingBlock, InteractionBlock, InteractionKind, LibraryBlock, ValidationBlock, ValidationType } from './types.ts';
 
 /** A pause. The runner waits, then continues. It does not talk to the page. */
 export type WaitBlock = {
@@ -17,7 +18,16 @@ export type WaitBlock = {
   delayMs: number;
 };
 
-export type PlaybookBlock = BuildingBlock | WaitBlock;
+/** A sequence saved on the Blocks page. The runner plays its steps in order. */
+export type SavedBlock = {
+  id: string;
+  type: 'saved';
+  libraryId: string;
+  inputs: Record<string, string>;
+  delayMs?: number;
+};
+
+export type PlaybookBlock = BuildingBlock | WaitBlock | SavedBlock;
 
 export type PlaybookKind =
   | 'login'
@@ -35,7 +45,8 @@ export type PlaybookKind =
   | 'url'
   | 'text'
   | 'app-state'
-  | 'element-state';
+  | 'element-state'
+  | 'saved';
 
 export type PlaybookNode = {
   id: string;
@@ -60,6 +71,8 @@ export type Playbook = {
   executionMode: 'sequential';
   startUrl: string;
   expectedOutput: string;
+  /** Wait this long after the start page opens, before the first block. */
+  startDelayMs?: number;
   nodes: PlaybookNode[];
   edges: PlaybookEdge[];
   updatedAt: string;
@@ -151,9 +164,12 @@ export const PLAYBOOK_CATALOG: CatalogGroup[] = [
 ];
 
 const CATALOG_ITEMS = PLAYBOOK_CATALOG.flatMap((group) => group.items);
-const KINDS = new Set<PlaybookKind>(CATALOG_ITEMS.map((item) => item.kind));
+const KINDS = new Set<PlaybookKind>([...CATALOG_ITEMS.map((item) => item.kind), 'saved']);
 
 export function catalogItem(kind: PlaybookKind): CatalogItem {
+  if (kind === 'saved') {
+    return { kind: 'saved', name: 'Saved block', description: 'Run a sequence from the Blocks page.' };
+  }
   return CATALOG_ITEMS.find((item) => item.kind === kind) ?? CATALOG_ITEMS[0];
 }
 
@@ -178,6 +194,8 @@ export function createPlaybookNode(kind: PlaybookKind, id: string, position: { x
     block = newAuth(id);
   } else if (kind === 'wait') {
     block = { id, type: 'wait', delayMs: 1_000 };
+  } else if (kind === 'saved') {
+    block = { id, type: 'saved', libraryId: '', inputs: {}, delayMs: 0 };
   } else if (VALIDATION_KINDS.has(kind)) {
     const validation = kind as ValidationType;
     const base = newValidation(id);
@@ -203,8 +221,23 @@ export function createPlaybookNode(kind: PlaybookKind, id: string, position: { x
   return { id, kind, name: item.name, position, block };
 }
 
+export function createSavedPlaybookNode(
+  saved: Pick<LibraryBlock, 'id' | 'name' | 'steps'>,
+  id: string,
+  position: { x: number; y: number },
+): PlaybookNode {
+  const inputs = Object.fromEntries(inputsNeeded(saved.steps).map((name) => [name, '']));
+  return {
+    id,
+    kind: 'saved',
+    name: saved.name,
+    position,
+    block: { id, type: 'saved', libraryId: saved.id, inputs, delayMs: 0 },
+  };
+}
 export function nodeSummary(node: PlaybookNode): string {
   if (node.block.type === 'wait') return `Wait ${formatDelay(node.block.delayMs)}`;
+  if (node.block.type === 'saved') return 'Runs a sequence from the Blocks page.';
   return describeBlock(node.block);
 }
 
@@ -226,6 +259,7 @@ function configIssues(node: PlaybookNode): string[] {
     if (!block.accountId) return [`${who} needs a test account.`];
     return [];
   }
+  if (block.type === 'saved') return [];
   if (block.type === 'interaction') {
     const issues: string[] = [];
     if (block.kind === 'navigate' && !block.value.trim()) issues.push(`${who} needs an address or path.`);
@@ -249,7 +283,10 @@ function configIssues(node: PlaybookNode): string[] {
  * Checks that the graph has one start, no loops, and every block is configured
  * and connected. A block may lead to several branches. They run one at a time.
  */
-export function validatePlaybook(playbook: Pick<Playbook, 'name' | 'startUrl' | 'expectedOutput' | 'nodes' | 'edges'>): PlaybookIssue[] {
+export function validatePlaybook(
+  playbook: Pick<Playbook, 'name' | 'startUrl' | 'expectedOutput' | 'nodes' | 'edges'>,
+  library?: Pick<LibraryBlock, 'id' | 'name' | 'steps'>[],
+): PlaybookIssue[] {
   const issues: PlaybookIssue[] = [];
   if (!playbook.name.trim()) issues.push({ message: 'Give the playbook a name.' });
   if (!playbook.expectedOutput.trim()) issues.push({ message: 'Describe what this playbook should confirm.' });
@@ -269,7 +306,10 @@ export function validatePlaybook(playbook: Pick<Playbook, 'name' | 'startUrl' | 
     if (ids.has(node.id)) issues.push({ nodeId: node.id, message: `“${node.name}” uses an id that another block already has.` });
     ids.add(node.id);
     if (!node.name.trim()) issues.push({ nodeId: node.id, message: 'A block is missing a name.' });
-    issues.push(...configIssues(node).map((message) => ({ nodeId: node.id, message })));
+  }
+
+  if (library && playbook.nodes.length > 0 && !playbookHasValidation(playbook, library)) {
+    issues.push({ message: 'Add at least one validation, on the canvas or inside a saved block, so the report can say whether it matched.' });
   }
 
   const incoming = new Map<string, number>();
@@ -291,27 +331,42 @@ export function validatePlaybook(playbook: Pick<Playbook, 'name' | 'startUrl' | 
     outgoing.get(edge.source)?.push(edge.target);
   }
 
+  const reachableFrom = (startId: string) => {
+    const seen = new Set<string>();
+    const queue = [startId];
+    while (queue.length) {
+      const id = queue.shift() as string;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const next of outgoing.get(id) ?? []) queue.push(next);
+    }
+    return seen;
+  };
+
   const roots = playbook.nodes.filter((node) => (incoming.get(node.id) ?? 0) === 0);
   if (playbook.nodes.length > 0 && roots.length === 0) {
     issues.push({ message: 'The connections form a loop, so there is no block to start from.' });
-  } else if (roots.length > 1) {
-    const names = roots.map((node) => `“${node.name}”`).join(', ');
-    issues.push({ message: `A playbook needs one starting block. These blocks have no incoming connection: ${names}.` });
-  }
-
-  if (roots.length === 1) {
-    const reachable = new Set<string>();
-    const queue = [roots[0].id];
-    while (queue.length) {
-      const id = queue.shift() as string;
-      if (reachable.has(id)) continue;
-      reachable.add(id);
-      for (const next of outgoing.get(id) ?? []) queue.push(next);
+  } else if (roots.length > 0) {
+    let main = roots[0];
+    let mainSet = reachableFrom(main.id);
+    for (const root of roots.slice(1)) {
+      const set = reachableFrom(root.id);
+      if (set.size > mainSet.size) {
+        main = root;
+        mainSet = set;
+      }
+    }
+    const otherStarts = roots.filter((root) => root.id !== main.id && reachableFrom(root.id).size > 1);
+    if (otherStarts.length) {
+      const names = otherStarts.map((node) => `“${node.name}”`).join(', ');
+      issues.push({
+        message: `A playbook needs one starting block. ${names} also ${otherStarts.length === 1 ? 'starts' : 'start'} a path. Connect ${otherStarts.length === 1 ? 'it' : 'them'} to “${main.name}”.`,
+      });
     }
     for (const node of playbook.nodes) {
-      if (!reachable.has(node.id)) {
-        issues.push({ nodeId: node.id, message: `“${node.name}” is not connected to the workflow.` });
-      }
+      if (!mainSet.has(node.id)) continue;
+      issues.push(...configIssues(node).map((message) => ({ nodeId: node.id, message })));
+      if (node.block.type === 'saved') issues.push(...savedBlockIssues(node, library));
     }
   }
 
@@ -335,6 +390,31 @@ export function validatePlaybook(playbook: Pick<Playbook, 'name' | 'startUrl' | 
   return issues;
 }
 
+function savedBlockIssues(node: PlaybookNode, library?: Pick<LibraryBlock, 'id' | 'name' | 'steps'>[]): PlaybookIssue[] {
+  const block = node.block;
+  if (block.type !== 'saved') return [];
+  const who = `“${node.name}”`;
+  if (!block.libraryId) return [{ nodeId: node.id, message: `${who} is not connected to a saved block.` }];
+  if (!library) return [];
+  const saved = library.find((item) => item.id === block.libraryId);
+  if (!saved) return [{ nodeId: node.id, message: `${who} uses a saved block that has been deleted.` }];
+  const missing = inputsNeeded(saved.steps).filter((name) => !block.inputs[name]?.trim());
+  if (!missing.length) return [];
+  return [{ nodeId: node.id, message: `${who} needs a value for ${missing.map((name) => `{{${name}}}`).join(', ')}.` }];
+}
+
+function playbookHasValidation(
+  playbook: Pick<Playbook, 'nodes'>,
+  library: Pick<LibraryBlock, 'id' | 'steps'>[],
+) {
+  return playbook.nodes.some((node) => {
+    const block = node.block;
+    if (block.type === 'validation') return true;
+    if (block.type !== 'saved') return false;
+    return library.find((item) => item.id === block.libraryId)?.steps.some((step) => step.type === 'validation') ?? false;
+  });
+}
+
 function nameOf(playbook: Pick<Playbook, 'nodes'>, id: string) {
   return playbook.nodes.find((node) => node.id === id)?.name ?? 'A block';
 }
@@ -342,8 +422,8 @@ function nameOf(playbook: Pick<Playbook, 'nodes'>, id: string) {
 /** Depth-first order from the starting block. The first connection drawn is the first branch. A block that several branches reach runs once, the first time a branch reaches it. */
 export function executionOrder(playbook: Pick<Playbook, 'nodes' | 'edges'>): PlaybookNode[] {
   const { incoming, outgoing } = links(playbook);
-  const roots = playbook.nodes.filter((node) => incoming.get(node.id) === 0);
-  if (roots.length !== 1) return [];
+  const start = mainStart(playbook.nodes, incoming, outgoing);
+  if (!start) return [];
   const byId = new Map(playbook.nodes.map((node) => [node.id, node]));
   const order: PlaybookNode[] = [];
   const seen = new Set<string>();
@@ -355,8 +435,36 @@ export function executionOrder(playbook: Pick<Playbook, 'nodes' | 'edges'>): Pla
     order.push(node);
     for (const next of outgoing.get(id) ?? []) visit(next);
   };
-  visit(roots[0].id);
+  visit(start);
   return order;
+}
+
+function reachableIds(outgoing: Map<string, string[]>, startId: string) {
+  const seen = new Set<string>();
+  const queue = [startId];
+  while (queue.length) {
+    const id = queue.shift() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const next of outgoing.get(id) ?? []) queue.push(next);
+  }
+  return seen;
+}
+
+/** The root that reaches the most blocks. A block left off to the side does not take over the run. */
+function mainStart(nodes: PlaybookNode[], incoming: Map<string, number>, outgoing: Map<string, string[]>) {
+  const roots = nodes.filter((node) => incoming.get(node.id) === 0);
+  if (roots.length === 0) return null;
+  let best = roots[0].id;
+  let bestSize = reachableIds(outgoing, best).size;
+  for (const root of roots.slice(1)) {
+    const size = reachableIds(outgoing, root.id).size;
+    if (size > bestSize) {
+      best = root.id;
+      bestSize = size;
+    }
+  }
+  return best;
 }
 
 function links(playbook: Pick<Playbook, 'nodes' | 'edges'>) {
@@ -375,9 +483,9 @@ function links(playbook: Pick<Playbook, 'nodes' | 'edges'>) {
 /** Places the starting block on the left and stacks each branch below the previous one. */
 export function arrangedPositions(playbook: Pick<Playbook, 'nodes' | 'edges'>): Record<string, { x: number; y: number }> {
   const { incoming, outgoing } = links(playbook);
-  const roots = playbook.nodes.filter((node) => incoming.get(node.id) === 0);
+  const start = mainStart(playbook.nodes, incoming, outgoing);
   const positions: Record<string, { x: number; y: number }> = {};
-  if (roots.length !== 1) {
+  if (!start) {
     playbook.nodes.forEach((node, index) => {
       positions[node.id] = { x: (index % 3) * 280, y: Math.floor(index / 3) * 160 };
     });
@@ -398,7 +506,7 @@ export function arrangedPositions(playbook: Pick<Playbook, 'nodes' | 'edges'>): 
     positions[id] = { x: depth * 280, y: ((top + bottom) / 2) * 160 };
     return { top, bottom };
   };
-  visit(roots[0].id, 0);
+  visit(start, 0);
   let extra = 0;
   for (const node of playbook.nodes) {
     if (placed.has(node.id)) continue;
@@ -417,6 +525,7 @@ export function emptyPlaybook(id: string): Playbook {
     executionMode: 'sequential',
     startUrl: 'https://',
     expectedOutput: '',
+    startDelayMs: 0,
     nodes: [],
     edges: [],
     updatedAt: new Date().toISOString(),

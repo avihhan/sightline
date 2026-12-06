@@ -114,8 +114,12 @@ export async function establishSession(options: {
 
     attempts += 1;
     const started = new Date();
+    const stale = block.session === 'reuse' && !options.skipReuse;
+    const assistMessage = stale
+      ? `The saved sign-in for ${account.name} needs to be refreshed. Finish signing in in the browser window Sightline opened, then choose “I’ve signed in”.`
+      : `Sign in to ${account.name} in the browser window Sightline opened, then choose “I’ve signed in”.`;
     if (account.method === 'manual') {
-      page = await assist(page, account, runtime, `Sign in to ${account.name} in the browser window Sightline opened.`);
+      page = await assist(page, account, runtime, assistMessage);
       assisted = true;
       if (!(await probeSession(page, account))) throw new Error(await sessionProblem(page, account));
     } else {
@@ -129,12 +133,7 @@ export async function establishSession(options: {
         }
       } catch (error) {
         if (block.fallback !== 'pause') throw error;
-        page = await assist(
-          page,
-          account,
-          runtime,
-          'Automatic sign-in did not finish. Complete it in the browser window, including any approval or security-key prompt.',
-        );
+        page = await assist(page, account, runtime, assistMessage);
         assisted = true;
         if (!(await probeSession(page, account))) throw new Error(await sessionProblem(page, account));
       }

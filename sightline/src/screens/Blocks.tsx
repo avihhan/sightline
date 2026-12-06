@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { inputsNeeded, newInteraction } from '@shared/blocks';
-import type { LibraryBlock, PublicAccount, TestCase } from '@shared/types';
+import type { LibraryBlock, PublicAccount } from '@shared/types';
+import type { Playbook } from '@shared/playbooks';
 import { api } from '../api';
 import { WorkflowEditor } from '../components/WorkflowEditor';
 
@@ -16,13 +17,13 @@ function blank(): LibraryBlock {
 
 export function Blocks({
   library,
-  cases,
+  playbooks,
   accounts,
   onSaved,
   onError,
 }: {
   library: LibraryBlock[];
-  cases: TestCase[];
+  playbooks: Playbook[];
   accounts: PublicAccount[];
   onSaved: () => Promise<void>;
   onError: (message: string | null) => void;
@@ -39,8 +40,8 @@ export function Blocks({
     setDraft(library[0]);
   }, [library]);
 
-  const usedBy = cases.filter((testCase) =>
-    testCase.steps.some((step) => step.type === 'use' && step.libraryId === draft.id),
+  const usedBy = playbooks.filter((playbook) =>
+    playbook.nodes.some((node) => node.block.type === 'saved' && node.block.libraryId === draft.id),
   );
   const inputs = inputsNeeded(draft.steps);
 
@@ -88,7 +89,7 @@ export function Blocks({
           <h1>Blocks</h1>
           <p>
             Reusable steps that do not belong to any one page. Put <code>{'{{name}}'}</code> where a value should come
-            from the case that uses the block.
+            from the playbook that uses the block.
           </p>
         </div>
       </header>
@@ -133,9 +134,9 @@ export function Blocks({
           </label>
           <p className="hint">
             {inputs.length
-              ? `Inputs a case must provide: ${inputs.map((name) => `{{${name}}}`).join(', ')}.`
+              ? `Inputs a playbook must provide: ${inputs.map((name) => `{{${name}}}`).join(', ')}.`
               : 'This block needs no inputs.'}{' '}
-            {draft.id ? `Used by ${usedBy.length} case${usedBy.length === 1 ? '' : 's'}.` : ''}
+            {draft.id ? `Used by ${usedBy.length} playbook${usedBy.length === 1 ? '' : 's'}.` : ''}
           </p>
           <section>
             <div className="panel-head">

@@ -51,8 +51,17 @@ function cleanTarget(raw: unknown): ElementTarget | null {
 }
 
 function cleanBlock(kind: PlaybookKind, raw: unknown, id: string): PlaybookBlock {
-  const seed = createPlaybookNode(kind, id, { x: 0, y: 0 }).block;
   const body = raw && typeof raw === 'object' ? (raw as Raw) : {};
+  if (kind === 'saved') {
+    const inputs: Record<string, string> = {};
+    if (body.inputs && typeof body.inputs === 'object') {
+      for (const [key, value] of Object.entries(body.inputs as Raw)) {
+        if (typeof value === 'string') inputs[key] = value;
+      }
+    }
+    return { id, type: 'saved', libraryId: text(body.libraryId), inputs, delayMs: delayMs(body.delayMs) };
+  }
+  const seed = createPlaybookNode(kind, id, { x: 0, y: 0 }).block;
   if (seed.type === 'wait') return { id, type: 'wait', delayMs: delayMs(body.delayMs) || 1_000 };
   if (seed.type === 'authentication') {
     return {
@@ -75,6 +84,7 @@ function cleanBlock(kind: PlaybookKind, raw: unknown, id: string): PlaybookBlock
       onFailure: body.onFailure === 'continue' ? 'continue' : 'stop',
     };
   }
+  if (seed.type !== 'validation') return { ...seed, id };
   const spec = VALIDATION_TYPES[seed.validation];
   const condition = spec.conditions.some((item) => item.value === body.condition) ? (body.condition as string) : seed.condition;
   return {
@@ -103,7 +113,7 @@ function cleanNode(raw: unknown, index: number, used: Set<string>): PlaybookNode
   return {
     id,
     kind,
-    name: text(body.name) || catalogItem(kind).name,
+    name: text(body.name) || (kind === 'saved' ? 'Saved block' : catalogItem(kind).name),
     position,
     block: cleanBlock(kind, body.block, id),
   };
@@ -138,6 +148,7 @@ export function cleanPlaybook(input: unknown, id: string): Playbook {
     executionMode: 'sequential',
     startUrl: text(body.startUrl) || 'https://',
     expectedOutput: text(body.expectedOutput),
+    startDelayMs: delayMs(body.startDelayMs),
     nodes,
     edges,
     updatedAt: new Date().toISOString(),

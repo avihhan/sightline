@@ -1,10 +1,10 @@
 # Sightline
 
-**Version 2**
+**Version 2.1**
 
-Sightline is a local platform for checking the UX of any website. You write the test case and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
+Sightline is a local platform for checking the UX of any website. You write the workflow and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
 
-Version 2 still runs on this machine, in headless Chromium, at one desktop size (1280×720). Test cases run in series. A playbook can branch, and each branch runs to the end before the next branch starts.
+Version 2.1 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas.
 
 ## What changed in Version 2
 
@@ -17,24 +17,24 @@ Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
 - **Playbook Builder.** Build a workflow on a canvas: drag blocks, connect them, configure them, save the graph, and run it. Execution order comes from the connections. Several outgoing connections are walked one branch at a time, depth-first.
 - **Collapsible panels.** The sidebar, and the block settings panel in the Playbook Builder, can be collapsed. The choice is remembered in the browser.
 
+## What changed in Version 2.1
+
+- **Playbooks replace test cases.** The Test cases screen is gone. The dashboard runs playbooks. A sequence saved on the Blocks page can be placed on the canvas as one block, and a wait belongs on that block.
+- **A loose block does not stop the run.** A block with no connection is skipped. The run follows the connected workflow. Two separate workflows, a loop, or a block on that workflow that is missing its settings still stop the run.
+- **Sign-in help is a popup.** When a saved session has to be refreshed and automatic sign-in does not finish, including a code page that stays on Verifying, Sightline opens a browser window and a dialog. Finish signing in, then choose **I’ve signed in**.
+- **Run marks stay with the run.** Opening a playbook, or reloading the page, does not paint the previous run onto the blocks. **Refresh** clears the marks on the canvas. The report is kept.
+
 Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work.
 
 ## Features
 
 ### Dashboard
 
-The dashboard shows how many cases you have, the result of the latest run, and recent reports. **Run all cases** queues every saved case and opens the report when the run finishes.
+The dashboard shows how many playbooks you have, the result of the latest run, and recent reports. **Run all playbooks** queues every saved playbook and opens the report when the run finishes.
 
-### Test cases
+### Playbooks
 
-Each case has a name, a start URL, a description of the expected output, and a workflow. The workflow is a vertical chain:
-
-1. Sightline opens the start URL.
-2. It can wait before the first block.
-3. Each block runs in order, top to bottom.
-4. Reorder blocks with the up and down controls.
-
-**Run this case** saves the case first, then runs only that case.
+A playbook has a name, a start URL, an optional description, and the outcome you expect. A wait belongs on the block that should pause. The workflow is a graph on the canvas, not a vertical list. **Execute** saves the playbook first, then runs it. **Refresh** clears the pass and fail marks from the canvas and cancels a run that is still going. See [Playbook Builder](#playbook-builder) for how to connect blocks, including a sequence saved on the Blocks page.
 
 ### Validation blocks
 
@@ -85,21 +85,19 @@ On an authentication block you choose:
 - **Reuse the signed-in session** or **sign in again**
 - if automatic sign-in cannot finish: **pause and ask**, or **stop**
 
-The session is checked against the live site. A saved file is not treated as proof that the user is still signed in. When a session expires, Sightline signs in again according to the block. Sessions are encrypted on disk. Reports never include passwords, codes, or session files.
+The session is checked against the live site. A saved file is not treated as proof that the user is still signed in. When a session has to be refreshed and automatic sign-in does not finish, Sightline opens a browser window and a popup so someone can finish signing in. Sessions are encrypted on disk. Reports never include passwords, codes, or session files.
 
 ### Reusable blocks
 
-The **Blocks** screen stores a named sequence you can drop into any case. A block such as "Sign in" can be followed by "Add an item to cart" in the same workflow.
+The **Blocks** page stores a named sequence you can drop onto a playbook canvas. A block such as "Sign in" can be followed by "Add an item to cart" by connecting them on the canvas, or both steps can live inside one saved block.
 
-Write `{{name}}` anywhere a value should come from the case that uses the block. The case shows an input for each name. `{{startUrl}}` and `{{origin}}` are filled in automatically. Text saved with **Remember text** is available to later blocks in the same run.
+Write `{{name}}` anywhere a value should come from the playbook that uses the block. Selecting that block on the canvas shows an input for each name. `{{startUrl}}` and `{{origin}}` are filled in automatically. Text saved with **Remember text** is available to later steps in the same run.
 
-A saved block cannot contain another saved block. Deleting a block that a case still uses is refused until you remove it from those cases.
-
-**Save steps as a reusable block** on a test case copies that case's workflow into the library.
+A saved block cannot contain another saved block. Deleting a block that a playbook still uses is refused until you remove it from those playbooks. Create and edit sequences on the Blocks page, then place them on a playbook.
 
 ### Playbook Builder
 
-**Playbooks** is a canvas for the same blocks the runner already knows how to execute. The library lists those blocks only.
+**Playbooks** is the canvas for the blocks the runner already knows how to execute, plus any sequence saved on the Blocks page. The library lists those blocks only.
 
 1. Drag a block onto the canvas, or click it to add it.
 2. Connect the handles from left to right. The connections decide the order, not the position on the canvas.
@@ -108,7 +106,7 @@ A saved block cannot contain another saved block. Deleting a block that a case s
 
 A block can connect to more than one next block. Sightline finishes the first branch, then runs the next branch. The first connection you draw is the first branch. A block that two branches both reach runs once, the first time a branch gets there. The run still uses one Chromium page, so branches do not run at the same time.
 
-Before a run, Sightline checks for a name, a full start URL, an expected outcome, a single starting block, required block settings, a loop, and any block left unconnected. An invalid playbook does not start.
+Before a run, Sightline checks for a name, a full start URL, an expected outcome, one connected workflow, the settings on the blocks that will run, and a loop. A block left off that workflow is skipped. Two separate workflows do not start.
 
 During a run each block shows waiting, running, passed, failed, skipped, or cancelled. Select a finished block for the duration, the start and finish times, the error, and the screenshot from the start and the end of that block. The same run is listed under **Reports**.
 
@@ -133,7 +131,7 @@ Runs are queued, so only one Chromium session runs at a time.
 
 ## Still planned
 
-These were named for a later version and are not in Version 2:
+These were named for a later version and are not in Version 2.1:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
@@ -183,23 +181,11 @@ The first visit creates `sightline/data/db.json` with one sample case that opens
 
 Set `PORT` to move the API off 8787. Set `SIGHTLINE_DATA` to store cases, accounts, and sessions somewhere other than `sightline/data`.
 
-## Build a case
-
-1. Open **Test cases** and choose **New case**.
-2. Name it, set the start URL (including `https://`), and describe the expected output.
-3. Add blocks with **+ Interaction**, **+ Validation**, **+ Sign in**, or **Add a saved block**.
-4. Open a block with **Edit**. Set the element, the expected state, the timeout, the wait, and whether a failure should stop the workflow.
-5. Save the case, then choose **Run this case**.
-
-The report opens when the run finishes. A case needs at least one validation, so the report can say whether the outcome matched.
-
-To sign in, create the account under **Accounts** first, then add a sign-in block that points at it.
-
 ## Build a playbook
 
 1. Open **Playbooks** and choose **New**.
 2. Name it, set the start URL, describe the expected outcome, and add an optional description.
-3. Add blocks from the library and connect them.
+3. Add blocks from the library, including a sequence from the Blocks page, and connect them.
 4. Select each block and fill in its settings.
 5. Save, then choose **Execute**.
 
@@ -252,7 +238,7 @@ Run these from `sightline/`.
 - Playwright (`@playwright/test`) for Chromium and for assertions
 - React Flow for the playbook canvas
 - TypeScript
-- A JSON file for cases and reports, and encrypted files for accounts and sessions, so Version 2 has no database to install
+- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.1 has no database to install
 
 ## The AEGIS test suite
 

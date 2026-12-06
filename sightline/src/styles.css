@@ -163,7 +163,8 @@ button { cursor: pointer; }
 .app.playbook-app { height: 100vh; overflow: hidden; }
 .app.playbook-app .sidebar { overflow: auto; }
 .main { padding: 40px 40px 72px; }
-.main.builder { height: 100vh; overflow: hidden; padding: 0; min-height: 0; display: flex; }
+.main.builder { height: 100vh; overflow: hidden; padding: 0; min-height: 0; display: flex; flex-direction: column; }
+.main.builder > .banner { margin: 12px 16px 0; flex: none; }
 .playbook-builder { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; background: var(--bg); }
 .playbook-toolbar {
   display: flex;
@@ -199,6 +200,15 @@ button { cursor: pointer; }
   color: var(--fail);
   border-radius: 12px;
   font-size: 13px;
+}
+.playbook-issues button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
 }
 .playbook-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px 1fr 320px; overflow: hidden; transition: grid-template-columns 160ms ease; }
 .playbook-body.settings-collapsed { grid-template-columns: 280px 1fr 48px; }
@@ -237,24 +247,48 @@ button { cursor: pointer; }
 .library-block small { color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 2px; }
 .block-mark { width: 22px; height: 22px; flex: none; color: var(--mint); }
 .block-mark path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.playbook-canvas { min-width: 0; min-height: 0; height: 100%; }
+.playbook-canvas { min-width: 0; min-height: 0; height: 100%; position: relative; }
 .playbook-canvas .react-flow { width: 100%; height: 100%; background: #07100d; }
+.canvas-fit {
+  border: 1px solid var(--line);
+  background: #09130f;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.canvas-fit:hover { border-color: rgba(0, 231, 131, 0.55); color: var(--mint); }
 .playbook-node {
   width: 220px;
+  position: relative;
   background: #09130f;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 14px;
   color: var(--ink);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
-.playbook-node.selected, .react-flow__node.selected .playbook-node { border-color: var(--mint); box-shadow: 0 0 0 1px rgba(0, 231, 131, 0.4); }
+.playbook-node::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--mint);
+}
+.playbook-node.selected, .react-flow__node.selected .playbook-node { border-color: var(--mint); box-shadow: 0 0 0 1px rgba(0, 231, 131, 0.45), 0 10px 28px rgba(0, 0, 0, 0.28); }
 .playbook-node.running { border-color: var(--mint); }
 .playbook-node.passed { border-color: rgba(0, 231, 131, 0.7); }
+.playbook-node.passed::before { background: var(--pass); }
 .playbook-node.failed, .playbook-node.invalid { border-color: rgba(255, 141, 141, 0.8); }
+.playbook-node.failed::before, .playbook-node.invalid::before { background: #ff8d8d; }
 .playbook-node-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .playbook-node-category { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mint); }
 .playbook-node strong { display: block; margin-top: 4px; font-size: 14px; }
-.playbook-node p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.playbook-node p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.playbook-node-issue { color: #ff8d8d !important; -webkit-line-clamp: 1 !important; }
 .playbook-status { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); }
 .playbook-status.passed { color: var(--pass); }
 .playbook-status.failed { color: var(--fail); }
@@ -276,9 +310,12 @@ button { cursor: pointer; }
 .playbook-shots { display: flex; gap: 8px; margin-top: 8px; }
 .playbook-shots a { color: var(--muted); font-size: 12px; text-decoration: none; }
 .playbook-shots img { width: 120px; border-radius: 8px; border: 1px solid var(--line); display: block; }
-.react-flow__controls { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.react-flow__controls { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: none; }
 .react-flow__controls-button { background: #09130f; border-bottom: 1px solid var(--line); fill: var(--ink); }
-.react-flow__handle { width: 12px; height: 12px; background: var(--mint); border: 0; z-index: 2; }
+.react-flow__controls-button:hover { background: #102018; }
+.react-flow__handle { width: 12px; height: 12px; background: var(--mint); border: 2px solid #07100d; z-index: 2; }
+.react-flow__minimap { background: #09130f; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.react-flow__edge-path { stroke-linecap: round; }
 .react-flow__attribution { background: transparent !important; color: var(--dim) !important; }
 
 @media (max-width: 1100px) {
@@ -826,21 +863,31 @@ code {
 .step.validation .step-kind { color: #7fd8ff; background: rgba(127, 216, 255, 0.1); }
 .step.authentication .step-kind { color: #ffd27a; background: rgba(255, 210, 122, 0.12); }
 
-.assist {
+.assist-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
   align-items: center;
-  flex-wrap: wrap;
-  background: rgba(255, 194, 122, 0.1);
-  border: 1px solid rgba(255, 194, 122, 0.45);
-  color: #ffd7a8;
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-bottom: 18px;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.62);
 }
-.assist p { margin: 4px 0 0; }
-.assist strong { color: #ffe3bf; }
+.assist-dialog {
+  width: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #09130f;
+  border: 1px solid rgba(255, 194, 122, 0.45);
+  border-radius: 12px;
+  padding: 20px;
+  color: #ffd7a8;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.assist-dialog h2 { margin: 0; color: #ffe3bf; font-size: 20px; }
+.assist-dialog p { margin: 0; }
+.assist-dialog .editor-actions { margin-top: 8px; }
 
 .account-extra {
   border: 1px solid var(--line);

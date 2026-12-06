@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
+  ConnectionLineType,
   Controls,
   MarkerType,
+  MiniMap,
+  Panel,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -13,11 +16,13 @@ import {
   type NodeChangeset,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { inputsNeeded } from '@shared/blocks';
 import {
   PLAYBOOK_CATALOG,
   arrangedPositions,
   catalogItem,
   createPlaybookNode,
+  createSavedPlaybookNode,
   emptyPlaybook,
   executionOrder,
   isPlaybookKind,
@@ -29,7 +34,7 @@ import {
   type PlaybookNodeStatus,
   type PlaybookRun,
 } from '@shared/playbooks';
-import type { BuildingBlock, PublicAccount } from '@shared/types';
+import type { BuildingBlock, LibraryBlock, PublicAccount } from '@shared/types';
 import { ApiError, api } from '../api';
 import { BlockEditor } from '../components/BlockEditor';
 import { DelayField } from '../components/DelayField';
@@ -47,6 +52,7 @@ const STATUS_LABEL: Record<PlaybookNodeStatus, string> = {
 };
 
 function categoryOf(kind: PlaybookKind) {
+  if (kind === 'saved') return 'Saved';
   return PLAYBOOK_CATALOG.find((group) => group.items.some((item) => item.kind === kind))?.category ?? 'Block';
 }
 
@@ -61,6 +67,7 @@ function flowNode(node: PlaybookNode, status: PlaybookNodeStatus, issue: string 
     type: 'playbook',
     position: node.position,
     selected,
+    style: { width: 220 },
     data: {
       name: node.name,
       summary: nodeSummary(node),
@@ -71,47 +78,106 @@ function flowNode(node: PlaybookNode, status: PlaybookNodeStatus, issue: string 
   };
 }
 
+function clusterNodeIds(nodes: PlaybookNode[]) {
+  if (!nodes.length) return [];
+  const xs = nodes.map((node) => node.position.x).sort((a, b) => a - b);
+  const ys = nodes.map((node) => node.position.y).sort((a, b) => a - b);
+  const midX = xs[Math.floor(xs.length / 2)];
+  const midY = ys[Math.floor(ys.length / 2)];
+  const near = nodes.filter((node) => Math.abs(node.position.x - midX) < 1800 && Math.abs(node.position.y - midY) < 1800);
+  return (near.length ? near : nodes).map((node) => node.id);
+}
+
+function nextBlockPosition(nodes: PlaybookNode[]) {
+  if (!nodes.length) return { x: 80, y: 80 };
+  const ids = new Set(clusterNodeIds(nodes));
+  const group = nodes.filter((node) => ids.has(node.id));
+  return {
+    x: Math.max(...group.map((node) => node.position.x)) + 280,
+    y: Math.min(...group.map((node) => node.position.y)),
+  };
+}
+
 function PlaybookCanvas({
   draft,
   selectedId,
+  focusId,
+  fitToken,
   statuses,
   issues,
   onChange,
   onSelect,
+  onAddSaved,
 }: {
   draft: Playbook;
   selectedId: string | null;
+  focusId: string | null;
+  fitToken: number;
   statuses: Map<string, PlaybookNodeStatus>;
   issues: Map<string, string>;
   onChange: (playbook: Playbook) => void;
   onSelect: (id: string | null) => void;
+  onAddSaved: (libraryId: string, position: { x: number; y: number }) => void;
 }) {
   const flow = useReactFlow();
-  const nodes = draft.nodes.map((node) => flowNode(node, statuses.get(node.id) ?? 'not-started', issues.get(node.id), node.id === selectedId));
-  const edges: Edge[] = draft.edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-  }));
+  const nodes = useMemo(
+    () => draft.nodes.map((node) => flowNode(node, statuses.get(node.id) ?? 'not-started', issues.get(node.id), node.id === selectedId)),
+    [draft.nodes, statuses, issues, selectedId],
+  );
+  const edges: Edge[] = useMemo(
+    () =>
+      draft.edges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        type: 'smoothstep',
+      })),
+    [draft.edges],
+  );
+
+  function fitWorkflow() {
+    const ids = clusterNodeIds(draft.nodes);
+    void flow.fitView({
+      padding: 0.22,
+      duration: 220,
+      maxZoom: 1,
+      nodes: ids.map((id) => ({ id })),
+    });
+  }
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => flow.fitView({ padding: 0.3, duration: 150 }));
+    const timer = window.setTimeout(() => fitWorkflow(), 50);
+    return () => window.clearTimeout(timer);
+  }, [draft.id, fitToken]);
+
+  useEffect(() => {
+    if (!focusId) return;
+    const frame = requestAnimationFrame(() => {
+      void flow.fitView({ nodes: [{ id: focusId }], padding: 0.45, duration: 220, maxZoom: 1 });
+    });
     return () => cancelAnimationFrame(frame);
-  }, [draft.nodes.length]);
+  }, [focusId]);
 
   function onNodesChange(changes: NodeChangeset<Node<PlaybookNodeData>>) {
-    const positional = changes.getByType('position');
-    const removedChanges = changes.getByType('remove');
-    if (positional.length === 0 && removedChanges.length === 0) return;
-    const moved = changes.applyTo(nodes);
-    const removed = new Set(removedChanges.map((change) => change.id));
+    const moved = new Map<string, { x: number; y: number }>();
+    for (const change of changes.getByType('position')) {
+      if (change.position) moved.set(change.id, change.position);
+    }
+    const removed = new Set(changes.getByType('remove').map((change) => change.id));
+    if (moved.size === 0 && removed.size === 0) return;
+    let changed = removed.size > 0;
+    const nextNodes = draft.nodes.flatMap((node) => {
+      if (removed.has(node.id)) return [];
+      const position = moved.get(node.id);
+      if (!position || (position.x === node.position.x && position.y === node.position.y)) return [node];
+      changed = true;
+      return [{ ...node, position }];
+    });
+    if (!changed) return;
     onChange({
       ...draft,
-      nodes: moved.flatMap((item) => {
-        const existing = draft.nodes.find((node) => node.id === item.id);
-        return existing ? [{ ...existing, position: item.position }] : [];
-      }),
-      edges: draft.edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)),
+      nodes: nextNodes,
+      edges: removed.size ? draft.edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)) : draft.edges,
     });
     if (selectedId && removed.has(selectedId)) onSelect(null);
   }
@@ -153,10 +219,14 @@ function PlaybookCanvas({
 
   function onDrop(event: React.DragEvent) {
     event.preventDefault();
-    const kind = event.dataTransfer.getData('application/sightline-block');
-    if (!isPlaybookKind(kind)) return;
+    const token = event.dataTransfer.getData('application/sightline-block');
     const position = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-    const node = createPlaybookNode(kind, `node_${crypto.randomUUID().slice(0, 8)}`, position);
+    if (token.startsWith('saved:')) {
+      onAddSaved(token.slice('saved:'.length), position);
+      return;
+    }
+    if (!isPlaybookKind(token)) return;
+    const node = createPlaybookNode(token, `node_${crypto.randomUUID().slice(0, 8)}`, position);
     onChange({ ...draft, nodes: [...draft.nodes, node] });
     onSelect(node.id);
   }
@@ -177,26 +247,51 @@ function PlaybookCanvas({
       }}
       onDrop={onDrop}
       deleteKeyCode="Delete"
-      fitView
+      autoPanOnNodeFocus={false}
+      panOnScroll
+      selectionOnDrag={false}
+      connectionLineType={ConnectionLineType.SmoothStep}
+      minZoom={0.25}
+      maxZoom={1.35}
       defaultEdgeOptions={{
+        type: 'smoothstep',
         style: { stroke: '#00e783', strokeWidth: 1.6 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#00e783' },
+        markerEnd: { type: MarkerType.ArrowClosed, color: '#00e783', width: 16, height: 16 },
       }}
       connectionLineStyle={{ stroke: '#00e783', strokeWidth: 1.6 }}
     >
-      <Background color="rgba(255,255,255,0.08)" gap={24} />
-      <Controls showInteractive={false} />
+      <Background color="rgba(255,255,255,0.07)" gap={22} />
+      <Controls showInteractive={false} position="bottom-left" />
+      <MiniMap
+        position="bottom-right"
+        pannable
+        zoomable
+        bgColor="#09130f"
+        maskColor="rgba(7, 16, 13, 0.72)"
+        nodeColor={(node) => (node.data?.issue ? '#ff8d8d' : '#00e783')}
+      />
+      <Panel position="top-left">
+        <button type="button" className="canvas-fit" onClick={fitWorkflow}>
+          Fit workflow
+        </button>
+      </Panel>
     </ReactFlow>
   );
 }
 
 export function Playbooks({
   accounts,
+  library,
   onDirty,
+  onRunning,
+  onSaved,
   onError,
 }: {
   accounts: PublicAccount[];
+  library: LibraryBlock[];
   onDirty: (dirty: boolean) => void;
+  onRunning: (running: boolean) => void;
+  onSaved: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
@@ -206,7 +301,7 @@ export function Playbooks({
   const [run, setRun] = useState<PlaybookRun | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [openGroups, setOpenGroups] = useState<string[]>(PLAYBOOK_CATALOG.map((group) => group.category));
+  const [openGroups, setOpenGroups] = useState<string[]>([...PLAYBOOK_CATALOG.map((group) => group.category), 'Saved blocks']);
   const [settingsCollapsed, setSettingsCollapsed] = useState(() => {
     try {
       return localStorage.getItem('sightline-block-settings') === 'collapsed';
@@ -227,8 +322,11 @@ export function Playbooks({
     });
   }
 
+  const runGeneration = useRef(0);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [fitToken, setFitToken] = useState(0);
   const dirty = fingerprint(draft) !== saved;
-  const issues = useMemo(() => (draft.id ? validatePlaybook(draft) : []), [draft]);
+  const issues = useMemo(() => (draft.id ? validatePlaybook(draft, library) : []), [draft, library]);
   const issueByNode = useMemo(() => {
     const map = new Map<string, string>();
     for (const issue of issues) {
@@ -255,6 +353,10 @@ export function Playbooks({
   }, [dirty]);
 
   useEffect(() => {
+    onRunning(Boolean(activeRunId));
+  }, [activeRunId, onRunning]);
+
+  useEffect(() => {
     api.playbooks().then(setPlaybooks).catch((reason: Error) => onError(reason.message));
   }, [onError]);
 
@@ -263,14 +365,15 @@ export function Playbooks({
     let stop = false;
     let timer = 0;
     const poll = async () => {
+      const generation = runGeneration.current;
       try {
         const next = await api.playbookRun(activeRunId);
-        if (stop) return;
+        if (stop || generation !== runGeneration.current) return;
         setRun(next);
         if (next.status === 'running') timer = window.setTimeout(() => void poll(), 800);
         else setActiveRunId(null);
       } catch {
-        if (!stop) timer = window.setTimeout(() => void poll(), 800);
+        if (!stop && generation === runGeneration.current) timer = window.setTimeout(() => void poll(), 800);
       }
     };
     void poll();
@@ -303,11 +406,19 @@ export function Playbooks({
     const playbook = playbooks.find((item) => item.id === id);
     if (!playbook) return;
     const latest = await api.latestPlaybookRun(id).catch(() => null);
-    load(playbook, latest);
+    load(playbook, latest?.status === 'running' ? latest : null);
   }
 
-  function addKind(kind: PlaybookKind, position = { x: 80 + draft.nodes.length * 280, y: 80 }) {
+  function addKind(kind: PlaybookKind, position = nextBlockPosition(draft.nodes)) {
     const node = createPlaybookNode(kind, `node_${crypto.randomUUID().slice(0, 8)}`, position);
+    setDraft({ ...draft, nodes: [...draft.nodes, node] });
+    setSelectedId(node.id);
+  }
+
+  function addSaved(libraryId: string, position = nextBlockPosition(draft.nodes)) {
+    const saved = library.find((item) => item.id === libraryId);
+    if (!saved) return;
+    const node = createSavedPlaybookNode(saved, `node_${crypto.randomUUID().slice(0, 8)}`, position);
     setDraft({ ...draft, nodes: [...draft.nodes, node] });
     setSelectedId(node.id);
   }
@@ -346,7 +457,8 @@ export function Playbooks({
     try {
       const stored = draft.id ? await api.updatePlaybook(draft) : await api.createPlaybook(draft);
       setPlaybooks(await api.playbooks());
-      load(stored, draft.id ? run : null);
+      load(stored, run?.status === 'running' && run.playbookId === stored.id ? run : null);
+      await onSaved();
       return stored;
     } catch (reason) {
       onError(reason instanceof Error ? reason.message : 'Could not save the playbook.');
@@ -356,12 +468,22 @@ export function Playbooks({
     }
   }
 
+  async function resetRun() {
+    runGeneration.current += 1;
+    if (activeRunId && run?.status === 'running') {
+      await api.cancelPlaybookRun(activeRunId).catch(() => undefined);
+    }
+    setActiveRunId(null);
+    setRun(null);
+  }
+
   async function execute() {
     const stored = await save();
     if (!stored) return;
-    const problems = validatePlaybook(stored);
+    const problems = validatePlaybook(stored, library);
     if (problems.length) {
-      onError(problems[0].message);
+      const stray = problems.find((issue) => issue.nodeId);
+      if (stray?.nodeId) setSelectedId(stray.nodeId);
       return;
     }
     try {
@@ -386,6 +508,7 @@ export function Playbooks({
     if (!confirmLeave()) return;
     const copy = await api.duplicatePlaybook(draft.id);
     setPlaybooks(await api.playbooks());
+    await onSaved();
     load(copy, null);
   }
 
@@ -397,6 +520,7 @@ export function Playbooks({
     if (!window.confirm(`Delete “${draft.name}”?`)) return;
     await api.deletePlaybook(draft.id);
     setPlaybooks(await api.playbooks());
+    await onSaved();
     load(emptyPlaybook(''), null);
   }
 
@@ -429,6 +553,7 @@ export function Playbooks({
             onClick={() => {
               const positions = arrangedPositions(draft);
               setDraft({ ...draft, nodes: draft.nodes.map((node) => ({ ...node, position: positions[node.id] ?? node.position })) });
+              setFitToken((token) => token + 1);
             }}
           >
             Arrange
@@ -444,6 +569,9 @@ export function Playbooks({
               Cancel
             </button>
           ) : null}
+          <button type="button" className="button quiet" disabled={!run} onClick={() => void resetRun()}>
+            Refresh
+          </button>
           <button type="button" className="button quiet" disabled={!draft.id} onClick={() => void duplicate()}>
             Duplicate
           </button>
@@ -461,14 +589,28 @@ export function Playbooks({
         {issues.length ? (
           <ul className="playbook-issues">
             {issues.map((issue, index) => (
-              <li key={`${issue.nodeId ?? 'playbook'}-${index}`}>{issue.message}</li>
+              <li key={`${issue.nodeId ?? 'playbook'}-${index}`}>
+                {issue.nodeId ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(issue.nodeId ?? null);
+                      setFocusId(issue.nodeId ?? null);
+                    }}
+                  >
+                    {issue.message}
+                  </button>
+                ) : (
+                  issue.message
+                )}
+              </li>
             ))}
           </ul>
         ) : null}
         <div className={`playbook-body${settingsCollapsed ? ' settings-collapsed' : ''}`}>
           <aside className="playbook-library">
             <h2>Block library</h2>
-            <p>Drag a block onto the canvas, or click it to add it. Only blocks Sightline can run are listed.</p>
+            <p>Drag a block onto the canvas, or click it to add it. Saved blocks come from the Blocks page.</p>
             {PLAYBOOK_CATALOG.map((group) => (
               <section key={group.category}>
                 <button
@@ -506,9 +648,58 @@ export function Playbooks({
                   : null}
               </section>
             ))}
+            <section>
+              <button
+                type="button"
+                className="playbook-category"
+                aria-expanded={openGroups.includes('Saved blocks')}
+                onClick={() =>
+                  setOpenGroups((current) =>
+                    current.includes('Saved blocks') ? current.filter((item) => item !== 'Saved blocks') : [...current, 'Saved blocks'],
+                  )
+                }
+              >
+                Saved blocks
+              </button>
+              {openGroups.includes('Saved blocks') ? (
+                library.length ? (
+                  library.map((block) => (
+                    <button
+                      key={block.id}
+                      type="button"
+                      className="library-block"
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData('application/sightline-block', `saved:${block.id}`);
+                        event.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onClick={() => addSaved(block.id)}
+                    >
+                      <BlockMark kind="saved" />
+                      <span>
+                        <strong>{block.name}</strong>
+                        <small>{block.description || `${block.steps.length} step${block.steps.length === 1 ? '' : 's'}`}</small>
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p>Save a sequence on the Blocks page, then add it here.</p>
+                )
+              ) : null}
+            </section>
           </aside>
           <div className="playbook-canvas">
-            <PlaybookCanvas draft={draft} selectedId={selectedId} statuses={statuses} issues={issueByNode} onChange={setDraft} onSelect={setSelectedId} />
+            <PlaybookCanvas
+              draft={draft}
+              selectedId={selectedId}
+              focusId={focusId}
+              fitToken={fitToken}
+              statuses={statuses}
+              issues={issueByNode}
+              onChange={setDraft}
+              onSelect={setSelectedId}
+              onAddSaved={addSaved}
+            />
           </div>
           <aside className={`playbook-config${settingsCollapsed ? ' collapsed' : ''}`}>
             {settingsCollapsed ? (
@@ -537,6 +728,12 @@ export function Playbooks({
                     hint="Sightline pauses for this long, then runs the next block."
                     value={selected.block.delayMs}
                     onChange={(delayMs) => updateNode({ ...selected, block: { ...selected.block, delayMs } })}
+                  />
+                ) : selected.block.type === 'saved' ? (
+                  <SavedBlockFields
+                    node={selected}
+                    library={library}
+                    onChange={(block) => updateNode({ ...selected, block })}
                   />
                 ) : (
                   <BlockEditor
@@ -586,6 +783,47 @@ export function Playbooks({
   );
 }
 
+function SavedBlockFields({
+  node,
+  library,
+  onChange,
+}: {
+  node: PlaybookNode;
+  library: LibraryBlock[];
+  onChange: (block: PlaybookNode['block']) => void;
+}) {
+  const block = node.block;
+  if (block.type !== 'saved') return null;
+  const saved = library.find((item) => item.id === block.libraryId);
+  const names = saved ? inputsNeeded(saved.steps) : Object.keys(block.inputs);
+  return (
+    <>
+      <DelayField
+        label="Wait before this block"
+        hint="Sightline pauses, then runs the saved steps in order."
+        value={block.delayMs ?? 0}
+        onChange={(delayMs) => onChange({ ...block, delayMs })}
+      />
+      {saved ? (
+        <p className="hint">
+          {saved.steps.length} step{saved.steps.length === 1 ? '' : 's'} from {saved.name}. Edit the steps on the Blocks page.
+        </p>
+      ) : (
+        <p className="reason">This saved block has been deleted.</p>
+      )}
+      {names.map((name) => (
+        <label className="field-row" key={name}>
+          <span className="field-label">{`{{${name}}}`}</span>
+          <input
+            value={block.inputs[name] ?? ''}
+            onChange={(event) => onChange({ ...block, inputs: { ...block.inputs, [name]: event.target.value } })}
+          />
+        </label>
+      ))}
+    </>
+  );
+}
+
 function SettingsToggle({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
   return (
     <button
@@ -612,7 +850,7 @@ function BlockMark({ kind }: { kind: PlaybookKind }) {
 }
 
 function markPath(kind: PlaybookKind) {
-  if (kind === 'login') return 'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-7 8a7 7 0 0 1 14 0';
+  if (kind === 'login' || kind === 'saved') return 'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-7 8a7 7 0 0 1 14 0';
   if (kind === 'navigate') return 'M5 12h12m-4-5 5 5-5 5';
   if (kind === 'wait') return 'M12 7v5l3 2M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9';
   if (kind === 'click' || kind === 'press') return 'M8 4v9l-2 1 6 8 2-1-4-6h5z';

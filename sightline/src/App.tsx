@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import type { AuthPrompt, LibraryBlock, PublicAccount, RunReport, TestCase } from '@shared/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AuthPrompt, LibraryBlock, PublicAccount, RunReport } from '@shared/types';
+import type { Playbook } from '@shared/playbooks';
 import { api } from './api';
 import { Accounts } from './screens/Accounts';
 import { Blocks } from './screens/Blocks';
-import { Cases } from './screens/Cases';
 import { Dashboard } from './screens/Dashboard';
 import { Playbooks } from './screens/Playbooks';
 import { Reports } from './screens/Reports';
 
 type Screen =
   | { name: 'dashboard' }
-  | { name: 'cases' }
   | { name: 'playbooks' }
   | { name: 'blocks' }
   | { name: 'accounts' }
@@ -19,7 +18,6 @@ type Screen =
 function NavIcon({ name }: { name: Screen['name'] | 'collapse' | 'expand' }) {
   const paths: Record<string, string> = {
     dashboard: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-    cases: 'M8 4h8a2 2 0 0 1 2 2v14l-6-3-6 3V6a2 2 0 0 1 2-2z',
     playbooks: 'M5 7h6M5 12h14M5 17h10',
     blocks: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z',
     accounts: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0',
@@ -36,7 +34,7 @@ function NavIcon({ name }: { name: Screen['name'] | 'collapse' | 'expand' }) {
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'dashboard' });
-  const [cases, setCases] = useState<TestCase[]>([]);
+  const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
   const [library, setLibrary] = useState<LibraryBlock[]>([]);
   const [accounts, setAccounts] = useState<PublicAccount[]>([]);
   const [runs, setRuns] = useState<RunReport[]>([]);
@@ -50,6 +48,8 @@ export function App() {
       return false;
     }
   });
+  const noteRunning = useCallback((active: boolean) => setRunning(active), []);
+
   const playbookDirty = useRef(false);
 
   function toggleNav() {
@@ -73,13 +73,13 @@ export function App() {
   }
 
   async function refresh() {
-    const [nextCases, nextLibrary, nextAccounts, nextRuns] = await Promise.all([
-      api.cases(),
+    const [nextPlaybooks, nextLibrary, nextAccounts, nextRuns] = await Promise.all([
+      api.playbooks(),
       api.library(),
       api.accounts(),
       api.runs(),
     ]);
-    setCases(nextCases);
+    setPlaybooks(nextPlaybooks);
     setLibrary(nextLibrary);
     setAccounts(nextAccounts);
     setRuns(nextRuns);
@@ -90,9 +90,11 @@ export function App() {
       setAssist(null);
       return;
     }
-    const timer = setInterval(() => {
+    const look = () => {
       api.authStatus().then(setAssist).catch(() => undefined);
-    }, 1000);
+    };
+    look();
+    const timer = setInterval(look, 1000);
     return () => clearInterval(timer);
   }, [running]);
 
@@ -100,11 +102,11 @@ export function App() {
     refresh().catch((reason: Error) => setError(reason.message));
   }, []);
 
-  async function run(caseIds?: string[]) {
+  async function runAll() {
     setRunning(true);
     setError(null);
     try {
-      const report = await api.run(caseIds);
+      const report = await api.runAllPlaybooks();
       await refresh();
       setScreen({ name: 'reports', runId: report.id });
     } catch (reason) {
@@ -116,7 +118,6 @@ export function App() {
 
   const nav: { name: Screen['name']; label: string }[] = [
     { name: 'dashboard', label: 'Dashboard' },
-    { name: 'cases', label: 'Test cases' },
     { name: 'playbooks', label: 'Playbooks' },
     { name: 'blocks', label: 'Blocks' },
     { name: 'accounts', label: 'Accounts' },
@@ -131,7 +132,7 @@ export function App() {
             <p className="brand">{navCollapsed ? 'S' : 'Sightline'}</p>
             {navCollapsed ? null : (
               <>
-                <p className="version">Version 2</p>
+                <p className="version">Version 2.1</p>
                 <p className="brand-note">Check a site against the outcome you wrote down.</p>
               </>
             )}
@@ -168,15 +169,44 @@ export function App() {
       </aside>
       <main className={`main${screen.name === 'playbooks' ? ' builder' : ''}`}>
         {error ? <p className="banner">{error}</p> : null}
-        {assist ? (
-          <div className="assist" role="status">
-            <div>
-              <strong>Sightline needs you to finish signing in</strong>
-              <p>
-                {assist.account} · {assist.origin}
-              </p>
-              <p>{assist.message}</p>
-            </div>
+        {screen.name === 'dashboard' ? (
+          <Dashboard
+            playbooks={playbooks}
+            runs={runs}
+            running={running}
+            onRun={() => void runAll()}
+            onOpenPlaybooks={() => open({ name: 'playbooks' })}
+            onOpenReport={(runId) => setScreen({ name: 'reports', runId })}
+          />
+        ) : null}
+        {screen.name === 'playbooks' ? (
+          <Playbooks
+            accounts={accounts}
+            library={library}
+            onDirty={(dirty) => (playbookDirty.current = dirty)}
+            onRunning={noteRunning}
+            onSaved={refresh}
+            onError={setError}
+          />
+        ) : null}
+        {screen.name === 'blocks' ? (
+          <Blocks library={library} playbooks={playbooks} accounts={accounts} onSaved={refresh} onError={setError} />
+        ) : null}
+        {screen.name === 'accounts' ? (
+          <Accounts accounts={accounts} onSaved={refresh} onError={setError} />
+        ) : null}
+        {screen.name === 'reports' ? (
+          <Reports runs={runs} selectedId={screen.runId} onSelect={(runId) => setScreen({ name: 'reports', runId })} />
+        ) : null}
+      </main>
+      {assist ? (
+        <div className="assist-backdrop">
+          <div className="assist-dialog" role="dialog" aria-modal="true" aria-labelledby="assist-title">
+            <h2 id="assist-title">Sign-in needs your help</h2>
+            <p>
+              {assist.account} · {assist.origin}
+            </p>
+            <p>{assist.message}</p>
             <div className="editor-actions">
               <button className="button primary" type="button" onClick={() => void api.authContinue()}>
                 I’ve signed in
@@ -186,41 +216,8 @@ export function App() {
               </button>
             </div>
           </div>
-        ) : null}
-        {screen.name === 'dashboard' ? (
-          <Dashboard
-            cases={cases}
-            runs={runs}
-            running={running}
-            onRun={() => run()}
-            onOpenCases={() => setScreen({ name: 'cases' })}
-            onOpenReport={(runId) => setScreen({ name: 'reports', runId })}
-          />
-        ) : null}
-        {screen.name === 'cases' ? (
-          <Cases
-            cases={cases}
-            library={library}
-            accounts={accounts}
-            running={running}
-            onSaved={refresh}
-            onRun={(id) => run([id])}
-            onError={setError}
-          />
-        ) : null}
-        {screen.name === 'playbooks' ? (
-          <Playbooks accounts={accounts} onDirty={(dirty) => (playbookDirty.current = dirty)} onError={setError} />
-        ) : null}
-        {screen.name === 'blocks' ? (
-          <Blocks library={library} cases={cases} accounts={accounts} onSaved={refresh} onError={setError} />
-        ) : null}
-        {screen.name === 'accounts' ? (
-          <Accounts accounts={accounts} onSaved={refresh} onError={setError} />
-        ) : null}
-        {screen.name === 'reports' ? (
-          <Reports runs={runs} selectedId={screen.runId} onSelect={(runId) => setScreen({ name: 'reports', runId })} />
-        ) : null}
-      </main>
+        </div>
+      ) : null}
     </div>
   );
 }

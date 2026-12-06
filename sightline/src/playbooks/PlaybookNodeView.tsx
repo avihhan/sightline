@@ -32,6 +32,7 @@ export function PlaybookNodeView({ data }: NodeProps<Node<PlaybookNodeData>>) {
       </div>
       <strong>{data.name}</strong>
       <p>{data.summary}</p>
+      {data.issue?.includes('not connected') ? <p className="playbook-node-issue">Not connected</p> : null}
       <Handle type="source" position={Position.Right} />
     </div>
   );

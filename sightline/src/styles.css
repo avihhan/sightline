@@ -420,9 +420,27 @@ h3 { font-size: 16px; letter-spacing: -0.01em; margin: 0 0 8px; }
 
 .panel { padding: 20px 22px 8px; }
 .explore-form { display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; max-width: 560px; }
+.explore-form input,
+.explore-form textarea {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background-color: #09130f;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-weight: 500;
+  color: var(--ink);
+  resize: vertical;
+}
+.explore-form input:focus,
+.explore-form textarea:focus {
+  outline: none;
+  border-color: var(--mint);
+  box-shadow: 0 0 0 1px rgba(0, 231, 131, 0.35);
+}
+.example-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .route-list { list-style: none; margin: 8px 0 16px; padding: 0; }
 .route-list li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
 .route-list span { color: var(--muted); font-size: 13px; }
+.route-list li.left-out { opacity: 0.45; }
 .panel-head, .result header, .editor-actions {
   display: flex;
   justify-content: space-between;

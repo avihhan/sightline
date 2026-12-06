@@ -45,6 +45,7 @@ async function readLinks(page: Page): Promise<DiscoveredLink[]> {
     elements.slice(0, 400).map((element) => ({
       href: (element as HTMLAnchorElement).href,
       label: (element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      nav: Boolean(element.closest('nav, header, [role="navigation"]')),
     })),
   );
 }

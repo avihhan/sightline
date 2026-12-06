@@ -137,7 +137,7 @@ export function App() {
             <p className="brand">{navCollapsed ? 'S' : 'Sightline'}</p>
             {navCollapsed ? null : (
               <>
-                <p className="version">Version 2.2</p>
+                <p className="version">Version 2.3</p>
                 <p className="brand-note">Check a site against the outcome you wrote down.</p>
               </>
             )}

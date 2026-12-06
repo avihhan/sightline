@@ -1,10 +1,10 @@
 # Sightline
 
-**Version 2.2**
+**Version 2.3**
 
 Sightline is a local platform for checking the UX of any website. You write the workflow and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
 
-Version 2.2 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** can draft a route playbook from the links on a page.
+Version 2.3 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** can draft a route playbook from the links on a page, and a sentence chooses which of those routes to keep.
 
 ## What changed in Version 2
 
@@ -29,7 +29,12 @@ Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
 - **Explore maps routes.** Give a start URL and, when the page needs a sign-in, an existing account. Sightline opens that page, reads the links on it, and lists the same-site routes. It does not click through the product.
 - **A playbook is saved only when you approve it.** The list is a draft. **Save playbook** stores it and opens it on the canvas. **Discard** drops it. Login is the start when you chose an account, then each route is its own branch: open the URL, then check that the path matches. One route failing does not stop the others.
 
-Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work. Chat that filters the route map, probes of buttons and forms, and edits to a draft before you save it are the next parts of Explore.
+## What changed in Version 2.3
+
+- **A sentence filters the route map.** After the links are read, **What should this playbook cover?** keeps part of that list. “Test all URL routes” keeps every mapped route. “Test the main functionality” keeps header and navigation links. “Stay on this page,” or a page name from the list, keeps that route. Routes that do not match are shown as left out and are not saved.
+- **The sentence cannot invent a page.** A name that was not on the map matches nothing, and Save stays off. A sentence about buttons or forms keeps the named route and says this step does not click or fill anything.
+
+Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work. Probes of buttons and forms, and edits to a draft before you save it, are the next parts of Explore.
 
 ## Features
 
@@ -45,7 +50,7 @@ A playbook has a name, a start URL, an optional description, and the outcome you
 
 **Explore** is the first step of mapping a site from the page itself. Enter a start URL, choose an account if the page requires a sign-in, and choose how many routes to keep (8, 12, or 24). **Map routes** opens the page. A stale session uses the same sign-in popup as a playbook.
 
-The result is a list of same-site links found on that page. Other sites and file links are left out. Nothing is stored until you choose **Save playbook**. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route that opens the URL and checks the path.
+The result is a list of same-site links found on that page. Other sites and file links are left out. Write what the playbook should cover, or use one of the examples. The list marks routes the sentence leaves out. Nothing is stored until you choose **Save playbook**, and only the routes that remain are stored. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route that opens the URL and checks the path.
 
 ### Validation blocks
 
@@ -142,7 +147,7 @@ Runs are queued, so only one Chromium session runs at a time.
 
 ## Still planned
 
-These were named for a later version and are not in Version 2.2:
+These were named for a later version and are not in Version 2.3:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
@@ -250,7 +255,7 @@ Run these from `sightline/`.
 - Playwright (`@playwright/test`) for Chromium and for assertions
 - React Flow for the playbook canvas
 - TypeScript
-- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.2 has no database to install
+- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.3 has no database to install
 
 ## The AEGIS test suite
 

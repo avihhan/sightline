@@ -6,6 +6,7 @@ import { deleteAccount, getAccount, listAccounts, saveAccount } from './accounts
 import { currentPrompt, sendSignal } from './auth/prompt.ts';
 import { runCases } from './orchestrator.ts';
 import { cancelPlaybookRun, livePlaybookRun, playbookRunReport, runPlaybook } from './playbook-runner.ts';
+import { beginRouteExploration, getRouteExploration, runRouteExploration } from './explore-routes.ts';
 import { cleanPlaybook } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
 import { deleteSession } from './sessions.ts';
@@ -236,6 +237,42 @@ app.post('/api/runs', (req, res) => {
 
 app.get('/api/playbooks', (_req, res) => {
   res.json(listPlaybooks());
+});
+
+app.post('/api/explore/routes', (req, res) => {
+  try {
+    const startUrl = typeof req.body?.startUrl === 'string' ? req.body.startUrl.trim() : '';
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId : '';
+    const requested = Number(req.body?.maxPages);
+    const maxPages = Number.isFinite(requested) ? requested : 12;
+    let url: URL;
+    try {
+      url = new URL(startUrl);
+    } catch {
+      throw new Error('The start address must be a full URL, including https://.');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('The start address must be a full URL, including https://.');
+    }
+    if (accountId && !getAccount(accountId)) throw new Error('Choose an account that still exists.');
+    const id = `explore_${crypto.randomUUID().slice(0, 8)}`;
+    beginRouteExploration(id, url.href, accountId);
+    res.status(202).json({ id });
+    enqueue(() => runRouteExploration(id, maxPages)).catch((error) => {
+      console.error(message(error, 'The route map failed.'));
+    });
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not start the route map.') });
+  }
+});
+
+app.get('/api/explore/routes/:id', (req, res) => {
+  const job = getRouteExploration(req.params.id);
+  if (!job) {
+    res.status(404).json({ error: 'That route map was not found.' });
+    return;
+  }
+  res.json(job);
 });
 
 app.post('/api/playbooks', (req, res) => {

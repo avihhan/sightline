@@ -282,6 +282,7 @@ function PlaybookCanvas({
 export function Playbooks({
   accounts,
   library,
+  initialPlaybookId,
   onDirty,
   onRunning,
   onSaved,
@@ -289,6 +290,7 @@ export function Playbooks({
 }: {
   accounts: PublicAccount[];
   library: LibraryBlock[];
+  initialPlaybookId?: string | null;
   onDirty: (dirty: boolean) => void;
   onRunning: (running: boolean) => void;
   onSaved: () => Promise<void>;
@@ -359,6 +361,23 @@ export function Playbooks({
   useEffect(() => {
     api.playbooks().then(setPlaybooks).catch((reason: Error) => onError(reason.message));
   }, [onError]);
+
+  useEffect(() => {
+    if (!initialPlaybookId) return;
+    let cancel = false;
+    api
+      .playbooks()
+      .then((list) => {
+        if (cancel) return;
+        setPlaybooks(list);
+        const found = list.find((playbook) => playbook.id === initialPlaybookId);
+        if (found) load(found, null);
+      })
+      .catch((reason: Error) => onError(reason.message));
+    return () => {
+      cancel = true;
+    };
+  }, [initialPlaybookId]);
 
   useEffect(() => {
     if (!activeRunId) return;

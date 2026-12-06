@@ -1,4 +1,5 @@
 import type { AuthPrompt, LibraryBlock, PublicAccount, RunReport, TestCase } from '@shared/types';
+import type { DiscoveredRoute } from '@shared/explore';
 import type { Playbook, PlaybookIssue, PlaybookRun } from '@shared/playbooks';
 
 export class ApiError extends Error {
@@ -92,4 +93,16 @@ export const api = {
   playbookRun: (id: string) => request<PlaybookRun>(`/api/playbook-runs/${id}`),
   latestPlaybookRun: (id: string) => request<PlaybookRun | null>(`/api/playbooks/${id}/run`),
   cancelPlaybookRun: (id: string) => request<void>(`/api/playbook-runs/${id}/cancel`, { method: 'POST' }),
+  startRouteMap: (body: { startUrl: string; accountId: string; maxPages: number }) =>
+    request<{ id: string }>('/api/explore/routes', { method: 'POST', body: JSON.stringify(body) }),
+  routeMap: (id: string) =>
+    request<{
+      id: string;
+      status: 'running' | 'ready' | 'failed';
+      error?: string;
+      startUrl: string;
+      accountId: string;
+      routes: DiscoveredRoute[];
+      playbook: Omit<Playbook, 'id' | 'updatedAt'> | null;
+    }>(`/api/explore/routes/${id}`),
 };

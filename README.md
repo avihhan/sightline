@@ -1,10 +1,10 @@
 # Sightline
 
-**Version 2.1**
+**Version 2.2**
 
 Sightline is a local platform for checking the UX of any website. You write the workflow and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
 
-Version 2.1 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas.
+Version 2.2 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** can draft a route playbook from the links on a page.
 
 ## What changed in Version 2
 
@@ -24,7 +24,12 @@ Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
 - **Sign-in help is a popup.** When a saved session has to be refreshed and automatic sign-in does not finish, including a code page that stays on Verifying, Sightline opens a browser window and a dialog. Finish signing in, then choose **I’ve signed in**.
 - **Run marks stay with the run.** Opening a playbook, or reloading the page, does not paint the previous run onto the blocks. **Refresh** clears the marks on the canvas. The report is kept.
 
-Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work.
+## What changed in Version 2.2
+
+- **Explore maps routes.** Give a start URL and, when the page needs a sign-in, an existing account. Sightline opens that page, reads the links on it, and lists the same-site routes. It does not click through the product.
+- **A playbook is saved only when you approve it.** The list is a draft. **Save playbook** stores it and opens it on the canvas. **Discard** drops it. Login is the start when you chose an account, then each route is its own branch: open the URL, then check that the path matches. One route failing does not stop the others.
+
+Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work. Chat that filters the route map, probes of buttons and forms, and edits to a draft before you save it are the next parts of Explore.
 
 ## Features
 
@@ -35,6 +40,12 @@ The dashboard shows how many playbooks you have, the result of the latest run, a
 ### Playbooks
 
 A playbook has a name, a start URL, an optional description, and the outcome you expect. A wait belongs on the block that should pause. The workflow is a graph on the canvas, not a vertical list. **Execute** saves the playbook first, then runs it. **Refresh** clears the pass and fail marks from the canvas and cancels a run that is still going. See [Playbook Builder](#playbook-builder) for how to connect blocks, including a sequence saved on the Blocks page.
+
+### Explore
+
+**Explore** is the first step of mapping a site from the page itself. Enter a start URL, choose an account if the page requires a sign-in, and choose how many routes to keep (8, 12, or 24). **Map routes** opens the page. A stale session uses the same sign-in popup as a playbook.
+
+The result is a list of same-site links found on that page. Other sites and file links are left out. Nothing is stored until you choose **Save playbook**. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route that opens the URL and checks the path.
 
 ### Validation blocks
 
@@ -131,7 +142,7 @@ Runs are queued, so only one Chromium session runs at a time.
 
 ## Still planned
 
-These were named for a later version and are not in Version 2.1:
+These were named for a later version and are not in Version 2.2:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
@@ -205,10 +216,11 @@ All of `sightline/data/` is local and is left out of git. Case text is still pla
 
 ```
 sightline/
-  src/                 React app: dashboard, cases, blocks, accounts, playbooks, reports
+  src/                 React app: dashboard, playbooks, explore, blocks, accounts, reports
   server/              Express API and the workflow runner
     orchestrator.ts    Runs a case's blocks in series and writes the report
     playbook-runner.ts Runs a playbook graph, one branch at a time
+    explore-routes.ts  Opens one page and compiles a route playbook for review
     auth/              Sign-in, session checks, and the headed manual step
     blocks/            Locators, interactions, and Playwright assertions
     schema.ts          Checks a case or saved block before it is stored
@@ -219,7 +231,7 @@ sightline/
 automated-ux-testing/  A separate Playwright Test suite for the AEGIS dashboard
 ```
 
-The web app and the API share `shared/types.ts`, `shared/blocks.ts`, and `shared/playbooks.ts`, so a block means the same thing in the editor and in the runner.
+The web app and the API share `shared/types.ts`, `shared/blocks.ts`, `shared/playbooks.ts`, and `shared/explore.ts`, so a block means the same thing in the editor and in the runner.
 
 ## Scripts
 
@@ -238,7 +250,7 @@ Run these from `sightline/`.
 - Playwright (`@playwright/test`) for Chromium and for assertions
 - React Flow for the playbook canvas
 - TypeScript
-- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.1 has no database to install
+- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.2 has no database to install
 
 ## The AEGIS test suite
 

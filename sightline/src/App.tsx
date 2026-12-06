@@ -5,12 +5,14 @@ import { api } from './api';
 import { Accounts } from './screens/Accounts';
 import { Blocks } from './screens/Blocks';
 import { Dashboard } from './screens/Dashboard';
+import { Explore } from './screens/Explore';
 import { Playbooks } from './screens/Playbooks';
 import { Reports } from './screens/Reports';
 
 type Screen =
   | { name: 'dashboard' }
-  | { name: 'playbooks' }
+  | { name: 'playbooks'; playbookId?: string }
+  | { name: 'explore' }
   | { name: 'blocks' }
   | { name: 'accounts' }
   | { name: 'reports'; runId?: string };
@@ -19,6 +21,7 @@ function NavIcon({ name }: { name: Screen['name'] | 'collapse' | 'expand' }) {
   const paths: Record<string, string> = {
     dashboard: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
     playbooks: 'M5 7h6M5 12h14M5 17h10',
+    explore: 'M4 6h7l2 3h7v10H4zM8 13h8',
     blocks: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z',
     accounts: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0',
     reports: 'M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5',
@@ -41,6 +44,7 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [assist, setAssist] = useState<AuthPrompt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exploring, setExploring] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try {
       return localStorage.getItem('sightline-nav') === 'collapsed';
@@ -86,7 +90,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!running) {
+    if (!running && !exploring) {
       setAssist(null);
       return;
     }
@@ -96,7 +100,7 @@ export function App() {
     look();
     const timer = setInterval(look, 1000);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [running, exploring]);
 
   useEffect(() => {
     refresh().catch((reason: Error) => setError(reason.message));
@@ -119,6 +123,7 @@ export function App() {
   const nav: { name: Screen['name']; label: string }[] = [
     { name: 'dashboard', label: 'Dashboard' },
     { name: 'playbooks', label: 'Playbooks' },
+    { name: 'explore', label: 'Explore' },
     { name: 'blocks', label: 'Blocks' },
     { name: 'accounts', label: 'Accounts' },
     { name: 'reports', label: 'Reports' },
@@ -132,7 +137,7 @@ export function App() {
             <p className="brand">{navCollapsed ? 'S' : 'Sightline'}</p>
             {navCollapsed ? null : (
               <>
-                <p className="version">Version 2.1</p>
+                <p className="version">Version 2.2</p>
                 <p className="brand-note">Check a site against the outcome you wrote down.</p>
               </>
             )}
@@ -183,9 +188,19 @@ export function App() {
           <Playbooks
             accounts={accounts}
             library={library}
+            initialPlaybookId={screen.playbookId}
             onDirty={(dirty) => (playbookDirty.current = dirty)}
             onRunning={noteRunning}
             onSaved={refresh}
+            onError={setError}
+          />
+        ) : null}
+        {screen.name === 'explore' ? (
+          <Explore
+            accounts={accounts}
+            onRunning={setExploring}
+            onSaved={refresh}
+            onOpenPlaybook={(playbookId) => setScreen({ name: 'playbooks', playbookId })}
             onError={setError}
           />
         ) : null}

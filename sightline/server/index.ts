@@ -243,6 +243,7 @@ app.post('/api/explore/routes', (req, res) => {
   try {
     const startUrl = typeof req.body?.startUrl === 'string' ? req.body.startUrl.trim() : '';
     const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId : '';
+    const instruction = typeof req.body?.instruction === 'string' ? req.body.instruction.trim().slice(0, 240) : '';
     const requested = Number(req.body?.maxPages);
     const maxPages = Number.isFinite(requested) ? requested : 12;
     let url: URL;
@@ -256,7 +257,7 @@ app.post('/api/explore/routes', (req, res) => {
     }
     if (accountId && !getAccount(accountId)) throw new Error('Choose an account that still exists.');
     const id = `explore_${crypto.randomUUID().slice(0, 8)}`;
-    beginRouteExploration(id, url.href, accountId);
+    beginRouteExploration(id, url.href, accountId, instruction);
     res.status(202).json({ id });
     enqueue(() => runRouteExploration(id, maxPages)).catch((error) => {
       console.error(message(error, 'The route map failed.'));

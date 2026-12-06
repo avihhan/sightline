@@ -1,10 +1,10 @@
 # Sightline
 
-**Version 2.3**
+**Version 2.4**
 
 Sightline is a local platform for checking the UX of any website. You write the workflow and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
 
-Version 2.3 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** can draft a route playbook from the links on a page, and a sentence chooses which of those routes to keep.
+Version 2.4 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** drafts a playbook from a page, tries safe buttons and search fields when asked, and lets you revise that draft before saving it.
 
 ## What changed in Version 2
 
@@ -34,7 +34,13 @@ Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
 - **A sentence filters the route map.** After the links are read, **What should this playbook cover?** keeps part of that list. “Test all URL routes” keeps every mapped route. “Test the main functionality” keeps header and navigation links. “Stay on this page,” or a page name from the list, keeps that route. Routes that do not match are shown as left out and are not saved.
 - **The sentence cannot invent a page.** A name that was not on the map matches nothing, and Save stays off. A sentence about buttons or forms keeps the named route and says this step does not click or fill anything.
 
-Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work. Probes of buttons and forms, and edits to a draft before you save it, are the next parts of Explore.
+## What changed in Version 2.4
+
+- **Explore tries safe buttons and search fields.** A sentence such as “Test all buttons on this page” opens that page and tries up to eight controls. A control is kept only when the click or the search changes the path, the query, a dialog, or the heading. Delete, pay, and send are listed and not clicked. Other fields are left alone.
+- **A dialog that is already open is closed first.** Sightline waits for the page to finish its own redirect, then closes a panel such as What’s new before trying controls. The playbook includes that close step. A URL the page sets by itself is not credited to a button.
+- **Revise the draft before saving.** **Revise this draft** can drop a branch, keep only a named branch, add a heading check for text already on the draft, or turn a path check into an exact path. A heading that was not found is not added. Save stays off if every branch is dropped.
+
+Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work.
 
 ## Features
 
@@ -50,7 +56,11 @@ A playbook has a name, a start URL, an optional description, and the outcome you
 
 **Explore** is the first step of mapping a site from the page itself. Enter a start URL, choose an account if the page requires a sign-in, and choose how many routes to keep (8, 12, or 24). **Map routes** opens the page. A stale session uses the same sign-in popup as a playbook.
 
-The result is a list of same-site links found on that page. Other sites and file links are left out. Write what the playbook should cover, or use one of the examples. The list marks routes the sentence leaves out. Nothing is stored until you choose **Save playbook**, and only the routes that remain are stored. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route that opens the URL and checks the path.
+The result is a list of same-site links found on that page. Other sites and file links are left out. Write what the playbook should cover, or use one of the examples. The list marks routes the sentence leaves out.
+
+If the sentence asks to test buttons or fields, Sightline tries the safe ones on the selected page and keeps a branch only when the page changes. A dialog that is already open is closed before those tries. Search fields are limited to search, filter, find, and query.
+
+**Revise this draft** edits the list without opening the browser again. Drop a branch, keep only one, check a heading whose text is already on the draft, or use an exact path. Nothing is stored until you choose **Save playbook**. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route or control.
 
 ### Validation blocks
 
@@ -147,7 +157,7 @@ Runs are queued, so only one Chromium session runs at a time.
 
 ## Still planned
 
-These were named for a later version and are not in Version 2.3:
+These were named for a later version and are not in Version 2.4:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
@@ -255,7 +265,7 @@ Run these from `sightline/`.
 - Playwright (`@playwright/test`) for Chromium and for assertions
 - React Flow for the playbook canvas
 - TypeScript
-- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.3 has no database to install
+- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.4 has no database to install
 
 ## The AEGIS test suite
 

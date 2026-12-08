@@ -1,4 +1,5 @@
 import { formatDelay } from '@shared/blocks';
+import { percyBuildLink } from '@shared/playbooks';
 import type { CaseResult, RunReport, StepLog } from '@shared/types';
 
 function when(value: string) {
@@ -66,6 +67,12 @@ function Step({ step }: { step: StepLog }) {
         {step.status === 'passed' && step.kind === 'validation' && step.actual ? (
           <p className="detail quiet">Observed: {step.actual}</p>
         ) : null}
+        {step.status !== 'failed' && step.screenshot?.includes('-marked.png') ? (
+          <a className="shot" href={step.screenshot} target="_blank" rel="noreferrer">
+            <img src={step.screenshot} alt={`“${step.label}” with the control outlined`} />
+            <span>The control under test is outlined. Open full size.</span>
+          </a>
+        ) : null}
 
         {step.status === 'failed' ? (
           <div className="failure">
@@ -101,7 +108,7 @@ function Step({ step }: { step: StepLog }) {
             {step.screenshot ? (
               <a className="shot" href={step.screenshot} target="_blank" rel="noreferrer">
                 <img src={step.screenshot} alt={`Page when “${step.label}” failed`} />
-                <span>Screenshot at failure. Open full size.</span>
+                <span>{step.screenshot.includes('-marked.png') ? 'The control under test is outlined. Open full size.' : 'Screenshot at failure. Open full size.'}</span>
               </a>
             ) : null}
           </div>
@@ -134,6 +141,7 @@ export function Reports({
   onSelect: (runId: string) => void;
 }) {
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0] ?? null;
+  const percyUrl = percyBuildLink(selected?.percyUrl);
 
   return (
     <div className="page">
@@ -166,6 +174,14 @@ export function Reports({
               <p className="meta">
                 {selected.browser} · {selected.viewport.label} {selected.viewport.width}×{selected.viewport.height}
               </p>
+              {percyUrl ? (
+                <p className="percy-link">
+                  <a href={percyUrl} target="_blank" rel="noreferrer">
+                    Open this run in Percy
+                  </a>
+                  <span>The visual diff stays in Percy.</span>
+                </p>
+              ) : null}
               {selected.results.map((result) => (
                 <article className="result" key={result.caseId}>
                   <header>

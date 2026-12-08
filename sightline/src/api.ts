@@ -1,4 +1,5 @@
-import type { AuthPrompt, LibraryBlock, PublicAccount, RunReport, TestCase } from '@shared/types';
+import type { AuthPrompt, CaseResult, LibraryBlock, PublicAccount, RunReport, TestCase } from '@shared/types';
+import type { MapPage } from '@shared/agent';
 import type { DiscoveredRoute, ExploredControl } from '@shared/explore';
 import type { Playbook, PlaybookIssue, PlaybookRun } from '@shared/playbooks';
 
@@ -93,6 +94,22 @@ export const api = {
   playbookRun: (id: string) => request<PlaybookRun>(`/api/playbook-runs/${id}`),
   latestPlaybookRun: (id: string) => request<PlaybookRun | null>(`/api/playbooks/${id}/run`),
   cancelPlaybookRun: (id: string) => request<void>(`/api/playbook-runs/${id}/cancel`, { method: 'POST' }),
+  startPromptPlaybook: (body: { startUrl: string; accountId: string; prompt: string }) =>
+    request<{ id: string }>('/api/explore/prompt', { method: 'POST', body: JSON.stringify(body) }),
+  promptPlaybook: (id: string) =>
+    request<{
+      id: string;
+      status: 'running' | 'ready' | 'failed';
+      error?: string;
+      startUrl: string;
+      accountId: string;
+      prompt: string;
+      summary: string;
+      pages: MapPage[];
+      testCase: Omit<TestCase, 'id' | 'updatedAt'> | null;
+      caseResult: CaseResult | null;
+      playbook: Omit<Playbook, 'id' | 'updatedAt'> | null;
+    }>(`/api/explore/prompt/${id}`),
   startRouteMap: (body: { startUrl: string; accountId: string; maxPages: number; instruction: string }) =>
     request<{ id: string }>('/api/explore/routes', { method: 'POST', body: JSON.stringify(body) }),
   routeMap: (id: string) =>

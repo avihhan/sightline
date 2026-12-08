@@ -1,3 +1,4 @@
+import './env.ts';
 import express from 'express';
 import path from 'path';
 import { DESKTOP_VIEWPORT } from '../shared/types.ts';
@@ -6,6 +7,7 @@ import { deleteAccount, getAccount, listAccounts, saveAccount } from './accounts
 import { currentPrompt, sendSignal } from './auth/prompt.ts';
 import { runCases } from './orchestrator.ts';
 import { cancelPlaybookRun, livePlaybookRun, playbookRunReport, runPlaybook } from './playbook-runner.ts';
+import { beginPromptExploration, getPromptExploration, runPromptExploration } from './agent-run.ts';
 import { beginRouteExploration, getRouteExploration, runRouteExploration } from './explore-routes.ts';
 import { cleanPlaybook } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
@@ -29,6 +31,8 @@ import {
   saveLibraryBlock,
   savePlaybook,
   savePlaybookRun,
+  failPlaybookRun,
+  closeInterruptedPlaybookRuns,
   saveRun,
 } from './store.ts';
 
@@ -239,6 +243,42 @@ app.get('/api/playbooks', (_req, res) => {
   res.json(listPlaybooks());
 });
 
+app.post('/api/explore/prompt', (req, res) => {
+  try {
+    const startUrl = typeof req.body?.startUrl === 'string' ? req.body.startUrl.trim() : '';
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId : '';
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 400) : '';
+    if (!prompt) throw new Error('Describe what the playbook should test.');
+    let url: URL;
+    try {
+      url = new URL(startUrl);
+    } catch {
+      throw new Error('The start address must be a full URL, including https://.');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('The start address must be a full URL, including https://.');
+    }
+    if (accountId && !getAccount(accountId)) throw new Error('Choose an account that still exists.');
+    const id = `explore_${crypto.randomUUID().slice(0, 8)}`;
+    beginPromptExploration(id, url.href, accountId, prompt);
+    res.status(202).json({ id });
+    enqueue(() => runPromptExploration(id)).catch((error) => {
+      console.error(message(error, 'The playbook could not be built.'));
+    });
+  } catch (error) {
+    res.status(400).json({ error: message(error, 'Could not start the playbook.') });
+  }
+});
+
+app.get('/api/explore/prompt/:id', (req, res) => {
+  const job = getPromptExploration(req.params.id);
+  if (!job) {
+    res.status(404).json({ error: 'That playbook draft was not found.' });
+    return;
+  }
+  res.json(job);
+});
+
 app.post('/api/explore/routes', (req, res) => {
   try {
     const startUrl = typeof req.body?.startUrl === 'string' ? req.body.startUrl.trim() : '';
@@ -430,9 +470,13 @@ app.post('/api/playbooks/:id/run', (req, res) => {
     const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
     saveRun(playbookRunReport(playbook, run));
   }).catch((error) => {
-    console.error(message(error, 'The playbook run failed.'));
+    const reason = message(error, 'The playbook run failed.');
+    console.error(reason);
+    failPlaybookRun(id, reason);
   });
 });
+
+closeInterruptedPlaybookRuns();
 
 const port = Number(process.env.PORT) || 8787;
 app.listen(port, '127.0.0.1', () => {

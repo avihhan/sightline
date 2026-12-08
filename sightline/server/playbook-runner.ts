@@ -2,14 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import { chromium, type Page } from '@playwright/test';
 import { resolveBlock } from '../shared/blocks.ts';
-import { executionOrder, validatePlaybook, type Playbook, type PlaybookNode, type PlaybookNodeResult, type PlaybookRun } from '../shared/playbooks.ts';
-import { DESKTOP_VIEWPORT, type BuildingBlock } from '../shared/types.ts';
+import { executionOrder, percyBuildLink, validatePlaybook, type Playbook, type PlaybookNode, type PlaybookNodeResult, type PlaybookRun } from '../shared/playbooks.ts';
+import { DESKTOP_VIEWPORT, type BuildingBlock, type ElementTarget } from '../shared/types.ts';
 import { getAccount, secretsOf } from './accounts.ts';
 import { establishSession } from './auth/manager.ts';
 import { SessionRuntime } from './auth/runtime.ts';
 import { runInteraction } from './blocks/interaction.ts';
 import { cleanError } from './blocks/locator.ts';
 import { runValidation } from './blocks/validation.ts';
+import { outlineOf, saveOutlinedScreenshot } from './blocks/annotate.ts';
+import { captureVisual } from './blocks/visual.ts';
+import { beginPercyRun, finishPercyRun } from './percy-run.ts';
 import { dataDir, listLibrary } from './store.ts';
 
 const viewport = { width: DESKTOP_VIEWPORT.width, height: DESKTOP_VIEWPORT.height };
@@ -70,10 +73,17 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
 
   const shotDir = path.join(dataDir, 'screenshots', runId);
   fs.mkdirSync(shotDir, { recursive: true });
-  const shot = async (page: Page, name: string) => {
+  const shot = async (page: Page, name: string, outline?: { target: ElementTarget; caption: string }) => {
+    const plainPath = path.join(shotDir, `${name}.png`);
+    const markedPath = path.join(shotDir, `${name}-marked.png`);
     try {
-      await page.screenshot({ path: path.join(shotDir, `${name}.png`) });
-      return `/screenshots/${runId}/${name}.png`;
+      const mark = outline ? await outlineOf(page, outline.target, outline.caption) : undefined;
+      if (!mark) {
+        await page.screenshot({ path: plainPath });
+        return `/screenshots/${runId}/${name}.png`;
+      }
+      await saveOutlinedScreenshot(page, plainPath, markedPath, mark);
+      return `/screenshots/${runId}/${name}-marked.png`;
     } catch {
       return undefined;
     }
@@ -93,7 +103,10 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
   const firstLogin = order.find((node) => node.block.type === 'authentication');
   const firstAccount = firstLogin?.block.type === 'authentication' ? getAccount(firstLogin.block.accountId) : null;
   let page: Page | null = null;
+  let ownsPercy = false;
+  let lastClick: { target: ElementTarget; caption: string } | undefined;
   try {
+    ownsPercy = order.some((node) => node.block.type === 'visual') ? await beginPercyRun() : false;
     const context =
       firstLogin && firstAccount && firstLogin.block.type === 'authentication'
         ? await runtime.acquire(firstAccount, firstLogin.block.session)
@@ -134,16 +147,21 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
       result.startScreenshot = await shot(page, `${node.id}-start`);
       publish(run, onProgress);
       const began = Date.now();
+      const click = clickOutline(node);
+      if (node.block.type === 'interaction' && node.block.kind === 'navigate') lastClick = undefined;
+      const region = node.block.type === 'visual' ? visualOutline(node, lastClick) : click;
       try {
-        const outcome = await runNode(page, node, runtime, variables, secrets);
+        const outcome = await runNode(page, node, runtime, variables, secrets, region);
         page = outcome.page;
-        result.status = 'passed';
+        result.status = outcome.compared === false ? 'not-compared' : 'passed';
         result.message = outcome.message;
+        const percyUrl = percyBuildLink(outcome.percyUrl);
+        if (percyUrl) run.percyUrl = percyUrl;
       } catch (error) {
         const halt = error instanceof BlockFailure ? error.halt : stopsOnFailure(node);
         result.status = 'failed';
         result.error = hide(cleanError(error));
-        result.endScreenshot = await shot(page, `${node.id}-end`);
+        result.endScreenshot = await shot(page, `${node.id}-end`, region);
         result.finishedAt = new Date().toISOString();
         result.durationMs = Date.now() - began;
         for (const later of run.nodes.slice(index + 1)) later.status = halt ? 'skipped' : later.status;
@@ -151,9 +169,10 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
         if (halt) break;
         continue;
       }
-      result.endScreenshot = await shot(page, `${node.id}-end`);
+      result.endScreenshot = await shot(page, `${node.id}-end`, region);
       result.finishedAt = new Date().toISOString();
       result.durationMs = Date.now() - began;
+      if (click && !/^(close|dismiss)\b/i.test(click.caption)) lastClick = click;
       publish(run, onProgress);
     }
 
@@ -166,16 +185,47 @@ export async function runPlaybook(playbook: Playbook, runId: string, onProgress:
     publish(run, onProgress);
     return run;
   } finally {
+    if (ownsPercy) {
+      const link = await finishPercyRun();
+      if (link) run.percyUrl = link;
+      else {
+        for (let index = 0; index < order.length; index += 1) {
+          const node = order[index];
+          const result = run.nodes[index];
+          if (node.block.type !== 'visual' || result?.status !== 'passed') continue;
+          result.status = 'not-compared';
+          result.message = `“${node.block.snapshot}” was not compared. Percy did not finish a build.`;
+        }
+      }
+      publish(run, onProgress);
+    }
     await runtime.close();
     await browser.close();
     cancelled.delete(runId);
   }
 }
 
+function clickOutline(node: PlaybookNode): { target: ElementTarget; caption: string } | undefined {
+  const block = node.block;
+  if (block.type === 'interaction' && block.kind === 'click' && block.target?.value) {
+    return { target: block.target, caption: block.target.value };
+  }
+}
+
+function visualOutline(
+  node: PlaybookNode,
+  lastClick?: { target: ElementTarget; caption: string },
+): { target: ElementTarget; caption: string } | undefined {
+  const block = node.block;
+  if (block.type !== 'visual') return;
+  if (block.scope) return { target: block.scope, caption: block.caption || block.snapshot };
+  return lastClick;
+}
+
 function stopsOnFailure(node: PlaybookNode) {
   const block = node.block;
   if (block.type === 'wait' || block.type === 'saved') return false;
-  if (block.type === 'authentication') return true;
+  if (block.type === 'authentication' || block.type === 'visual') return true;
   return block.onFailure !== 'continue';
 }
 
@@ -185,9 +235,15 @@ async function runNode(
   runtime: SessionRuntime,
   variables: Record<string, string>,
   secrets: string[],
-): Promise<{ page: Page; message?: string }> {
+  region?: { target: ElementTarget; caption: string },
+): Promise<{ page: Page; message?: string; compared?: boolean; percyUrl?: string }> {
   const block = node.block;
   if (block.type === 'saved') return runSaved(page, block, runtime, variables, secrets);
+  if (block.type === 'visual') {
+    if (block.delayMs) await page.waitForTimeout(block.delayMs);
+    const outcome = await captureVisual(page, block.snapshot, block.scope ?? region?.target, block.caption ?? region?.caption);
+    return { page, message: outcome.message, compared: outcome.compared, percyUrl: outcome.percyUrl };
+  }
   if (block.type !== 'wait' && block.delayMs) await page.waitForTimeout(block.delayMs);
   if (block.type === 'wait') {
     await page.waitForTimeout(block.delayMs);
@@ -280,7 +336,7 @@ export function playbookRunReport(playbook: Playbook, run: PlaybookRun) {
     return {
       label: node.name,
       status: status as 'passed' | 'failed' | 'skipped',
-      kind: node.block.type === 'validation' ? 'validation' as const : node.block.type === 'authentication' ? 'authentication' as const : 'interaction' as const,
+      kind: node.block.type === 'validation' || node.block.type === 'visual' ? 'validation' as const : node.block.type === 'authentication' ? 'authentication' as const : 'interaction' as const,
       actual: result?.message,
       reason: result?.error,
       durationMs: result?.durationMs,
@@ -288,9 +344,11 @@ export function playbookRunReport(playbook: Playbook, run: PlaybookRun) {
       onFailure: node.block.type === 'validation' || node.block.type === 'interaction' ? node.block.onFailure : undefined,
     };
   });
-  const failed = steps.find((step) => step.status === 'failed');
-  const passed = run.status === 'passed';
-  return {
+    const failed = steps.find((step) => step.status === 'failed');
+    const passed = run.status === 'passed';
+    const passedCount = steps.filter((step) => step.status === 'passed').length;
+    const notCompared = run.nodes.filter((node) => node.status === 'not-compared').length;
+    return {
     id: run.id,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt ?? new Date().toISOString(),
@@ -298,6 +356,7 @@ export function playbookRunReport(playbook: Playbook, run: PlaybookRun) {
     viewport: DESKTOP_VIEWPORT,
     passed: passed ? 1 : 0,
     failed: passed ? 0 : 1,
+    percyUrl: run.percyUrl,
     results: [
       {
         caseId: playbook.id,
@@ -306,11 +365,13 @@ export function playbookRunReport(playbook: Playbook, run: PlaybookRun) {
         expectedOutput: playbook.expectedOutput,
         matched: passed,
         status: passed ? 'passed' as const : 'failed' as const,
-        actualOutput: passed
-          ? `All ${steps.filter((step) => step.status === 'passed').length} blocks passed.`
+        actualOutput: `${passed
+          ? notCompared
+            ? `${passedCount} blocks passed. ${notCompared} visual ${notCompared === 1 ? 'check was' : 'checks were'} not compared.`
+            : `All ${passedCount} blocks passed.`
           : failed
             ? `Stopped at ${failed.label}${failed.reason ? `: ${failed.reason}` : '.'}`
-            : 'The playbook did not finish.',
+            : 'The playbook did not finish.'}${run.percyUrl ? ' The visual diff is in Percy.' : ''}`,
         failedAt: failed?.label,
         steps,
         screenshot: run.nodes.find((node) => node.endScreenshot)?.endScreenshot,

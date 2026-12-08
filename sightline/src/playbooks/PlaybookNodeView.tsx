@@ -1,10 +1,12 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { PlaybookNodeStatus } from '@shared/playbooks';
+import type { PlaybookNodeStatus, PlaybookKind } from '@shared/playbooks';
+import { kindStyle } from './blockColor';
 
 export type PlaybookNodeData = {
   name: string;
   summary: string;
   category: string;
+  kind: PlaybookKind;
   status: PlaybookNodeStatus;
   issue?: string;
 };
@@ -17,11 +19,12 @@ const STATUS_LABEL: Record<PlaybookNodeStatus, string> = {
   failed: 'Failed',
   skipped: 'Skipped',
   cancelled: 'Cancelled',
+  'not-compared': 'Not compared',
 };
 
 export function PlaybookNodeView({ data }: NodeProps<Node<PlaybookNodeData>>) {
   return (
-    <div className={`playbook-node ${data.status}${data.issue ? ' invalid' : ''}`} title={data.issue}>
+    <div className={`playbook-node ${data.status}${data.issue ? ' invalid' : ''}`} style={kindStyle(data.kind)} title={data.issue}>
       <Handle type="target" position={Position.Left} />
       <div className="playbook-node-top">
         <span className="playbook-node-category">{data.category}</span>

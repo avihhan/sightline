@@ -1,10 +1,28 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { InteractionBlock } from '../../shared/types.ts';
 import { locate } from './locator.ts';
 
 function element(page: Page, block: InteractionBlock) {
   if (!block.target) throw new Error('This step needs an element to act on.');
   return locate(page, block.target).first();
+}
+
+function blockedClick(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  return /inert|intercepts pointer events|outside of the viewport|element is not visible/.test(message);
+}
+
+/** A control can be real and still refuse the first click: it appears on hover, or a panel is covering it. */
+async function reveal(page: Page, target: Locator) {
+  const closers = page.getByRole('button', { name: /^(close|dismiss)\b/i });
+  const count = await closers.count().catch(() => 0);
+  for (let index = 0; index < Math.min(count, 3); index += 1) {
+    const button = closers.nth(index);
+    if (await button.isVisible().catch(() => false)) await button.click({ timeout: 1_000 }).catch(() => undefined);
+  }
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await target.locator('xpath=ancestor::*[contains(@class,"group")][1]').hover({ timeout: 1_000 }).catch(() => undefined);
+  await target.locator('xpath=../..').hover({ timeout: 1_000 }).catch(() => undefined);
 }
 
 export async function runInteraction(
@@ -14,9 +32,17 @@ export async function runInteraction(
 ): Promise<string | undefined> {
   const timeout = block.timeoutMs;
   switch (block.kind) {
-    case 'click':
-      await element(page, block).click({ timeout });
+    case 'click': {
+      const target = element(page, block);
+      try {
+        await target.click({ timeout });
+      } catch (error) {
+        if (!blockedClick(error)) throw error;
+        await reveal(page, target);
+        await target.click({ timeout });
+      }
       return;
+    }
     case 'fill':
       await element(page, block).fill(block.value, { timeout });
       return;

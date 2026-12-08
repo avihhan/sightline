@@ -225,6 +225,28 @@ export function deletePlaybook(id: string) {
   writeDb(db);
 }
 
+/** A restart or a thrown runner leaves the playbook on Running. Close it so the screen unlocks. */
+export function failPlaybookRun(id: string, reason: string) {
+  const run = getPlaybookRun(id);
+  if (!run || run.status !== 'running') return null;
+  let failed = false;
+  const nodes = run.nodes.map((node) => {
+    if (node.status !== 'waiting' && node.status !== 'running') return node;
+    if (!failed) {
+      failed = true;
+      return { ...node, status: 'failed' as const, error: reason, finishedAt: new Date().toISOString() };
+    }
+    return { ...node, status: 'skipped' as const };
+  });
+  return savePlaybookRun({ ...run, status: 'failed', finishedAt: new Date().toISOString(), nodes });
+}
+
+export function closeInterruptedPlaybookRuns() {
+  for (const run of readDb().playbookRuns) {
+    if (run.status === 'running') failPlaybookRun(run.id, 'This run stopped before it finished.');
+  }
+}
+
 export function savePlaybookRun(run: PlaybookRun) {
   const db = readDb();
   const index = db.playbookRuns.findIndex((item) => item.id === run.id);

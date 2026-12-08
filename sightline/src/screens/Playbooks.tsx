@@ -27,6 +27,7 @@ import {
   executionOrder,
   isPlaybookKind,
   nodeSummary,
+  percyBuildLink,
   validatePlaybook,
   type Playbook,
   type PlaybookKind,
@@ -40,6 +41,28 @@ import { BlockEditor } from '../components/BlockEditor';
 import { DelayField } from '../components/DelayField';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { playbookNodeTypes, type PlaybookNodeData } from '../playbooks/PlaybookNodeView';
+import { BLOCK_COLOR, kindStyle } from '../playbooks/blockColor';
+
+const PLAYBOOK_SESSION = 'sightline-playbook-session';
+
+type PlaybookSession = {
+  draft: Playbook;
+  saved: string;
+  selectedId: string | null;
+  run: PlaybookRun | null;
+};
+
+function readPlaybookSession(): PlaybookSession | null {
+  try {
+    const raw = sessionStorage.getItem(PLAYBOOK_SESSION);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PlaybookSession;
+    if (!parsed?.draft || !Array.isArray(parsed.draft.nodes)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 const STATUS_LABEL: Record<PlaybookNodeStatus, string> = {
   'not-started': 'Not started',
@@ -49,6 +72,7 @@ const STATUS_LABEL: Record<PlaybookNodeStatus, string> = {
   failed: 'Failed',
   skipped: 'Skipped',
   cancelled: 'Cancelled',
+  'not-compared': 'Not compared',
 };
 
 function categoryOf(kind: PlaybookKind) {
@@ -72,6 +96,7 @@ function flowNode(node: PlaybookNode, status: PlaybookNodeStatus, issue: string 
       name: node.name,
       summary: nodeSummary(node),
       category: categoryOf(node.kind),
+      kind: node.kind,
       status,
       issue,
     },
@@ -136,12 +161,18 @@ function PlaybookCanvas({
   );
 
   function fitWorkflow() {
-    const ids = clusterNodeIds(draft.nodes);
+    if (!draft.nodes.length) {
+      void flow.fitView({ padding: 0.22, duration: 220, maxZoom: 1 });
+      return;
+    }
+    const startX = Math.min(...draft.nodes.map((node) => node.position.x));
+    const opening = draft.nodes.filter((node) => node.position.x - startX < 1200);
     void flow.fitView({
       padding: 0.22,
       duration: 220,
+      minZoom: 0.85,
       maxZoom: 1,
-      nodes: ids.map((id) => ({ id })),
+      nodes: opening.map((node) => ({ id: node.id })),
     });
   }
 
@@ -268,7 +299,7 @@ function PlaybookCanvas({
         zoomable
         bgColor="#09130f"
         maskColor="rgba(7, 16, 13, 0.72)"
-        nodeColor={(node) => (node.data?.issue ? '#ff8d8d' : '#00e783')}
+        nodeColor={(node) => (node.data?.issue ? '#ff8d8d' : BLOCK_COLOR[(node.data as PlaybookNodeData | undefined)?.kind ?? 'click'])}
       />
       <Panel position="top-left">
         <button type="button" className="canvas-fit" onClick={fitWorkflow}>
@@ -282,6 +313,7 @@ function PlaybookCanvas({
 export function Playbooks({
   accounts,
   library,
+  visible,
   initialPlaybookId,
   onDirty,
   onRunning,
@@ -290,18 +322,20 @@ export function Playbooks({
 }: {
   accounts: PublicAccount[];
   library: LibraryBlock[];
+  visible: boolean;
   initialPlaybookId?: string | null;
   onDirty: (dirty: boolean) => void;
   onRunning: (running: boolean) => void;
   onSaved: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
+  const restored = useState(readPlaybookSession)[0];
   const [playbooks, setPlaybooks] = useState<Playbook[]>([]);
-  const [draft, setDraft] = useState<Playbook>(emptyPlaybook(''));
-  const [saved, setSaved] = useState(fingerprint(emptyPlaybook('')));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [run, setRun] = useState<PlaybookRun | null>(null);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Playbook>(restored?.draft ?? emptyPlaybook(''));
+  const [saved, setSaved] = useState(restored?.saved ?? fingerprint(emptyPlaybook('')));
+  const [selectedId, setSelectedId] = useState<string | null>(restored?.selectedId ?? null);
+  const [run, setRun] = useState<PlaybookRun | null>(restored?.run ?? null);
+  const [activeRunId, setActiveRunId] = useState<string | null>(restored?.run?.status === 'running' ? restored.run.id : null);
   const [saving, setSaving] = useState(false);
   const [openGroups, setOpenGroups] = useState<string[]>([...PLAYBOOK_CATALOG.map((group) => group.category), 'Saved blocks']);
   const [settingsCollapsed, setSettingsCollapsed] = useState(() => {
@@ -343,6 +377,19 @@ export function Playbooks({
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(PLAYBOOK_SESSION, JSON.stringify({ draft, saved, selectedId, run }));
+    } catch {
+      // The open playbook still stays on screen when storage is full.
+    }
+  }, [draft, saved, selectedId, run]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setFitToken((token) => token + 1);
+  }, [visible]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -543,6 +590,8 @@ export function Playbooks({
     load(emptyPlaybook(''), null);
   }
 
+  const percyUrl = percyBuildLink(run?.percyUrl);
+
   return (
     <ReactFlowProvider>
       <div className="playbook-builder">
@@ -605,6 +654,14 @@ export function Playbooks({
           placeholder="Optional description"
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
         />
+        {percyUrl ? (
+          <p className="percy-link">
+            <a href={percyUrl} target="_blank" rel="noreferrer">
+              Open this run in Percy
+            </a>
+            <span>The visual diff stays in Percy.</span>
+          </p>
+        ) : null}
         {issues.length ? (
           <ul className="playbook-issues">
             {issues.map((issue, index) => (
@@ -650,6 +707,7 @@ export function Playbooks({
                         key={item.kind}
                         type="button"
                         className="library-block"
+                        style={kindStyle(item.kind)}
                         draggable
                         onDragStart={(event) => {
                           event.dataTransfer.setData('application/sightline-block', item.kind);
@@ -687,6 +745,7 @@ export function Playbooks({
                       key={block.id}
                       type="button"
                       className="library-block"
+                      style={kindStyle('saved')}
                       draggable
                       onDragStart={(event) => {
                         event.dataTransfer.setData('application/sightline-block', `saved:${block.id}`);
@@ -754,6 +813,38 @@ export function Playbooks({
                     library={library}
                     onChange={(block) => updateNode({ ...selected, block })}
                   />
+                ) : selected.block.type === 'visual' ? (
+                  <>
+                    <label className="field-row">
+                      <span className="field-label">Snapshot name</span>
+                      <input
+                        aria-label="Snapshot name"
+                        value={selected.block.snapshot}
+                        placeholder="Products page"
+                        onChange={(event) => {
+                          const block = selected.block;
+                          if (block.type !== 'visual') return;
+                          updateNode({ ...selected, block: { ...block, snapshot: event.target.value } });
+                        }}
+                      />
+                    </label>
+                    <p className="hint">
+                      {selected.block.scope
+                        ? `Percy compares ${selected.block.caption || 'this region'} with the approved snapshot of this name. The rest of the page stays out of the picture, and the report outlines that region.`
+                        : 'Percy compares this name with the approved snapshot. After a click, Percy compares that control and the report outlines it. With no click before this block, the snapshot is the full page at 1280 pixels wide.'}
+                      {' '}Sightline starts Percy for the run and finishes that build when the run ends. Put PERCY_TOKEN in sightline/.env. The token is not saved in the playbook.
+                    </p>
+                    <DelayField
+                      label="Wait before this block"
+                      hint="Sightline waits, then sends the snapshot."
+                      value={selected.block.delayMs ?? 0}
+                      onChange={(delayMs) => {
+                        const block = selected.block;
+                        if (block.type !== 'visual') return;
+                        updateNode({ ...selected, block: { ...block, delayMs } });
+                      }}
+                    />
+                  </>
                 ) : (
                   <BlockEditor
                     block={selected.block}
@@ -778,8 +869,8 @@ export function Playbooks({
                       ) : null}
                       {selectedResult.endScreenshot ? (
                         <a href={selectedResult.endScreenshot} target="_blank" rel="noreferrer">
-                          <img src={selectedResult.endScreenshot} alt={`End of ${selected.name}`} />
-                          <span>End</span>
+                          <img src={selectedResult.endScreenshot} alt={selectedResult.endScreenshot.includes('-marked.png') ? `${selected.name} with the control outlined` : `End of ${selected.name}`} />
+                          <span>{selectedResult.endScreenshot.includes('-marked.png') ? 'Outlined' : 'End'}</span>
                         </a>
                       ) : null}
                     </div>
@@ -872,6 +963,7 @@ function markPath(kind: PlaybookKind) {
   if (kind === 'login' || kind === 'saved') return 'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-7 8a7 7 0 0 1 14 0';
   if (kind === 'navigate') return 'M5 12h12m-4-5 5 5-5 5';
   if (kind === 'wait') return 'M12 7v5l3 2M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9';
+  if (kind === 'visual') return 'M4 6h16v12H4zM8 14l2.5-3 2 2.2L16 9l2 4';
   if (kind === 'click' || kind === 'press') return 'M8 4v9l-2 1 6 8 2-1-4-6h5z';
   if (kind === 'fill' || kind === 'save-text') return 'M5 19l1-4L16 5l3 3L9 18z';
   return 'M5 12l5 5L20 7';

@@ -61,6 +61,17 @@ function cleanBlock(kind: PlaybookKind, raw: unknown, id: string): PlaybookBlock
     }
     return { id, type: 'saved', libraryId: text(body.libraryId), inputs, delayMs: delayMs(body.delayMs) };
   }
+  if (kind === 'visual') {
+    const caption = text(body.caption).slice(0, 80);
+    return {
+      id,
+      type: 'visual',
+      snapshot: text(body.snapshot).slice(0, 200),
+      delayMs: delayMs(body.delayMs),
+      scope: cleanTarget(body.scope) ?? undefined,
+      caption: caption || undefined,
+    };
+  }
   const seed = createPlaybookNode(kind, id, { x: 0, y: 0 }).block;
   if (seed.type === 'wait') return { id, type: 'wait', delayMs: delayMs(body.delayMs) || 1_000 };
   if (seed.type === 'authentication') {

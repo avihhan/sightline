@@ -184,18 +184,19 @@ export function App() {
             onOpenReport={(runId) => setScreen({ name: 'reports', runId })}
           />
         ) : null}
-        {screen.name === 'playbooks' ? (
+        <div className="screen-slot" hidden={screen.name !== 'playbooks'}>
           <Playbooks
             accounts={accounts}
             library={library}
-            initialPlaybookId={screen.playbookId}
+            visible={screen.name === 'playbooks'}
+            initialPlaybookId={screen.name === 'playbooks' ? screen.playbookId : undefined}
             onDirty={(dirty) => (playbookDirty.current = dirty)}
             onRunning={noteRunning}
             onSaved={refresh}
             onError={setError}
           />
-        ) : null}
-        {screen.name === 'explore' ? (
+        </div>
+        <div className="screen-slot" hidden={screen.name !== 'explore'}>
           <Explore
             accounts={accounts}
             onRunning={setExploring}
@@ -203,7 +204,7 @@ export function App() {
             onOpenPlaybook={(playbookId) => setScreen({ name: 'playbooks', playbookId })}
             onError={setError}
           />
-        ) : null}
+        </div>
         {screen.name === 'blocks' ? (
           <Blocks library={library} playbooks={playbooks} accounts={accounts} onSaved={refresh} onError={setError} />
         ) : null}

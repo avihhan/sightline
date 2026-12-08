@@ -9,7 +9,7 @@ import {
   newValidation,
   MAX_DELAY_MS,
 } from './blocks.ts';
-import type { AuthBlock, BuildingBlock, InteractionBlock, InteractionKind, LibraryBlock, ValidationBlock, ValidationType } from './types.ts';
+import type { AuthBlock, BuildingBlock, ElementTarget, InteractionBlock, InteractionKind, LibraryBlock, ValidationBlock, ValidationType } from './types.ts';
 
 /** A pause. The runner waits, then continues. It does not talk to the page. */
 export type WaitBlock = {
@@ -27,7 +27,19 @@ export type SavedBlock = {
   delayMs?: number;
 };
 
-export type PlaybookBlock = BuildingBlock | WaitBlock | SavedBlock;
+/** A Percy snapshot. A scope compares that element; without one, Percy compares the page. */
+export type VisualBlock = {
+  id: string;
+  type: 'visual';
+  snapshot: string;
+  delayMs?: number;
+  /** Element Percy compares. The report outlines this same element. */
+  scope?: ElementTarget;
+  /** Control name drawn on the outlined screenshot. */
+  caption?: string;
+};
+
+export type PlaybookBlock = BuildingBlock | WaitBlock | SavedBlock | VisualBlock;
 
 export type PlaybookKind =
   | 'login'
@@ -46,6 +58,7 @@ export type PlaybookKind =
   | 'text'
   | 'app-state'
   | 'element-state'
+  | 'visual'
   | 'saved';
 
 export type PlaybookNode = {
@@ -85,7 +98,8 @@ export type PlaybookNodeStatus =
   | 'passed'
   | 'failed'
   | 'skipped'
-  | 'cancelled';
+  | 'cancelled'
+  | 'not-compared';
 
 export type PlaybookNodeResult = {
   nodeId: string;
@@ -107,6 +121,8 @@ export type PlaybookRun = {
   finishedAt?: string;
   status: 'running' | 'passed' | 'failed' | 'cancelled';
   nodes: PlaybookNodeResult[];
+  /** Percy build page. The visual diff stays in Percy. */
+  percyUrl?: string;
 };
 
 export type PlaybookIssue = {
@@ -159,6 +175,7 @@ export const PLAYBOOK_CATALOG: CatalogGroup[] = [
       { kind: 'text', name: 'Text validation', description: 'Check that text is present or absent.' },
       { kind: 'app-state', name: 'Application state', description: 'Check a menu, dialog, spinner, attribute, or stored value.' },
       { kind: 'element-state', name: 'Element state', description: 'Check that an element is enabled, checked, focused, or holds a value.' },
+      { kind: 'visual', name: 'Visual validation', description: 'Send the current page to Percy and compare it with the approved snapshot of this name.' },
     ],
   },
 ];
@@ -196,6 +213,8 @@ export function createPlaybookNode(kind: PlaybookKind, id: string, position: { x
     block = { id, type: 'wait', delayMs: 1_000 };
   } else if (kind === 'saved') {
     block = { id, type: 'saved', libraryId: '', inputs: {}, delayMs: 0 };
+  } else if (kind === 'visual') {
+    block = { id, type: 'visual', snapshot: 'Page', delayMs: 0 };
   } else if (VALIDATION_KINDS.has(kind)) {
     const validation = kind as ValidationType;
     const base = newValidation(id);
@@ -238,6 +257,11 @@ export function createSavedPlaybookNode(
 export function nodeSummary(node: PlaybookNode): string {
   if (node.block.type === 'wait') return `Wait ${formatDelay(node.block.delayMs)}`;
   if (node.block.type === 'saved') return 'Runs a sequence from the Blocks page.';
+  if (node.block.type === 'visual') {
+    const snapshot = node.block.snapshot.trim();
+    if (!snapshot) return 'Needs a snapshot name.';
+    return node.block.caption ? `Percy snapshot “${snapshot}” of ${node.block.caption}` : `Percy snapshot “${snapshot}”`;
+  }
   return describeBlock(node.block);
 }
 
@@ -260,6 +284,10 @@ function configIssues(node: PlaybookNode): string[] {
     return [];
   }
   if (block.type === 'saved') return [];
+  if (block.type === 'visual') {
+    if (!block.snapshot.trim()) return [`${who} needs a snapshot name.`];
+    return [];
+  }
   if (block.type === 'interaction') {
     const issues: string[] = [];
     if (block.kind === 'navigate' && !block.value.trim()) issues.push(`${who} needs an address or path.`);
@@ -409,7 +437,7 @@ function playbookHasValidation(
 ) {
   return playbook.nodes.some((node) => {
     const block = node.block;
-    if (block.type === 'validation') return true;
+    if (block.type === 'validation' || block.type === 'visual') return true;
     if (block.type !== 'saved') return false;
     return library.find((item) => item.id === block.libraryId)?.steps.some((step) => step.type === 'validation') ?? false;
   });
@@ -530,6 +558,21 @@ export function emptyPlaybook(id: string): Playbook {
     edges: [],
     updatedAt: new Date().toISOString(),
   };
+}
+
+/** Keep only a real Percy build page. Anything else is not stored or linked. */
+export function percyBuildLink(value: unknown) {
+  if (typeof value !== 'string') return;
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return;
+  }
+  const host = url.hostname.toLowerCase();
+  const allowed = host === 'percy.io' || host.endsWith('.percy.io') || host === 'browserstack.com' || host.endsWith('.browserstack.com');
+  if (url.protocol !== 'https:' || !allowed) return;
+  return url.toString();
 }
 
 export type { AuthBlock, InteractionBlock, ValidationBlock };

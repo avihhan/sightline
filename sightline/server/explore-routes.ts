@@ -76,7 +76,7 @@ async function controlName(locator: Locator) {
   });
 }
 
-async function snapshot(page: Page): Promise<PageSnapshot> {
+export async function snapshot(page: Page): Promise<PageSnapshot> {
   const dialogs = page.getByRole('dialog');
   let dialog = '';
   if ((await dialogs.count().catch(() => 0)) > 0 && (await dialogs.first().isVisible().catch(() => false))) {
@@ -90,7 +90,7 @@ async function snapshot(page: Page): Promise<PageSnapshot> {
   return { href: page.url(), dialog, heading };
 }
 
-async function settle(page: Page) {
+export async function settle(page: Page) {
   let previous = '';
   let stable = 0;
   for (let attempt = 0; attempt < 8 && stable < 2; attempt += 1) {
@@ -105,7 +105,7 @@ async function settle(page: Page) {
 }
 
 /** Close a dialog that was already open, such as a What's new panel, before any control is tried. */
-async function closeStartupDialog(page: Page): Promise<StartupBlocker | null> {
+export async function closeStartupDialog(page: Page): Promise<StartupBlocker | null> {
   const dialog = page.getByRole('dialog').first();
   if (!(await dialog.isVisible().catch(() => false))) return null;
   const buttons = dialog.getByRole('button');

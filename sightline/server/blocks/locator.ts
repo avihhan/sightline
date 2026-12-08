@@ -21,6 +21,11 @@ export function locate(page: Page, target: ElementTarget): Locator {
   }
 }
 
+/** The first match that is actually visible. A hidden namesake does not cover it. */
+export function visibleLocate(page: Page, target: ElementTarget) {
+  return locate(page, target).filter({ visible: true }).first();
+}
+
 export function cleanError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).replace(/\u001b\[[0-9;]*m/g, '');
   const kept: string[] = [];

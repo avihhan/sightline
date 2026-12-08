@@ -29,6 +29,8 @@ export type InteractionBlock = {
   delayMs?: number;
   /** What to do when the action fails. Omitted means stop. */
   onFailure?: FailureMode;
+  /** Region whose text changed when this control was used. Explore copies it onto the visual block. */
+  region?: ElementTarget;
 };
 
 export type ValidationType = 'visibility' | 'url' | 'text' | 'app-state' | 'element-state';
@@ -196,6 +198,8 @@ export type RunReport = {
   passed: number;
   failed: number;
   results: CaseResult[];
+  /** Percy build page for this run. The visual diff stays in Percy. */
+  percyUrl?: string;
 };
 
 export const DESKTOP_VIEWPORT = {

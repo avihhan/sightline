@@ -69,7 +69,18 @@ Each run is marked matched or not matched. The report shows the expected output 
 
 ### Agents
 
-A coding agent can map the site, write a playbook from the controls it found, and run it through the local API or MCP. It does not create accounts. Setup is in the [API overview](docs/api/overview.md#coding-agents).
+A coding agent can map the site, write a playbook from the controls it found, and run it through the local API or MCP. It does not create accounts. The API binds to `http://127.0.0.1:8787`. Setup is in the [API overview](docs/api/overview.md#coding-agents).
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/agent/status` | Whether the API is up, the app URL, whether a run is busy, and a sign-in prompt if one is waiting |
+| `GET /api/agent/accounts` | Saved accounts by id, name, origin, and method. No secrets |
+| `POST /api/agent/map` | Start a site map. Body: `startUrl`, optional `account`, optional `maxPages` from 1 to 24. Returns `202` and an id |
+| `GET /api/agent/map/:id` | Map status, pages, whether the page is a sign-in page, and a sign-in prompt |
+| `GET /api/agent/reference` | Interactions, checks, conditions, targets, and roles |
+| `POST /api/agent/playbooks/check` | Validate a playbook. Returns issues and does not save |
+| `POST /api/agent/playbooks` | Save a playbook and, unless `run` is false, start a run. Returns the playbook and report links |
+| `GET /api/agent/runs/:runId` | Run status, pass and fail counts, Percy URL, links, and a sign-in prompt |
 
 ### CI
 

@@ -67,8 +67,6 @@ Each run is marked matched or not matched. The report shows the expected output 
 
 ![A matched report. Expected output sits beside what was confirmed, and each block is marked pass.](docs/report-matched.png)
 
-![A report that did not match. The failing step shows the expected state and what Chromium found.](docs/report-did-not-match.png)
-
 ### Agents
 
 A coding agent can map the site, write a playbook from the controls it found, and run it through the local API or MCP. It does not create accounts. Setup is in the [API overview](docs/api/overview.md#coding-agents).

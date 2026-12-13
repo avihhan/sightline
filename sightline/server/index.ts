@@ -2,12 +2,13 @@ import './env.ts';
 import express from 'express';
 import path from 'path';
 import { DESKTOP_VIEWPORT } from '../shared/types.ts';
-import { validatePlaybook, executionOrder } from '../shared/playbooks.ts';
+import { validatePlaybook, executionOrder, type Playbook } from '../shared/playbooks.ts';
 import { deleteAccount, getAccount, listAccounts, saveAccount } from './accounts.ts';
 import { currentPrompt, sendSignal } from './auth/prompt.ts';
 import { runCases } from './orchestrator.ts';
 import { cancelPlaybookRun, livePlaybookRun, playbookRunReport, runPlaybook } from './playbook-runner.ts';
 import { beginPromptExploration, getPromptExploration, runPromptExploration } from './agent-run.ts';
+import { createAgentRouter } from './agent-api.ts';
 import { beginRouteExploration, getRouteExploration, runRouteExploration } from './explore-routes.ts';
 import { cleanPlaybook } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
@@ -47,14 +48,47 @@ function message(error: unknown, fallback: string) {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+let pending = 0;
 
 function enqueue<T>(job: () => Promise<T>) {
-  const run = queue.then(job, job);
+  pending += 1;
+  const run = queue.then(job, job).finally(() => {
+    pending -= 1;
+  });
   queue = run.then(
     () => undefined,
     () => undefined,
   );
   return run;
+}
+
+function startPlaybookRun(playbook: Playbook): { runId: string } | { error: string; issues: { nodeId?: string; message: string }[] } {
+  const issues = validatePlaybook(playbook, listLibrary());
+  for (const node of playbook.nodes) {
+    if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
+      issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });
+    }
+  }
+  if (issues.length) return { error: 'This playbook cannot run yet.', issues };
+  const id = `run_${crypto.randomUUID().slice(0, 8)}`;
+  const order = executionOrder(playbook);
+  savePlaybookRun({
+    id,
+    playbookId: playbook.id,
+    playbookName: playbook.name,
+    startedAt: new Date().toISOString(),
+    status: 'running',
+    nodes: order.map((node) => ({ nodeId: node.id, status: 'waiting' as const })),
+  });
+  enqueue(async () => {
+    const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
+    saveRun(playbookRunReport(playbook, run));
+  }).catch((error) => {
+    const reason = message(error, 'The playbook run failed.');
+    console.error(reason);
+    failPlaybookRun(id, reason);
+  });
+  return { runId: id };
 }
 
 app.get('/api/cases', (_req, res) => {
@@ -445,36 +479,15 @@ app.post('/api/playbooks/:id/run', (req, res) => {
     res.status(404).json({ error: 'Playbook not found.' });
     return;
   }
-  const issues = validatePlaybook(playbook, listLibrary());
-  for (const node of playbook.nodes) {
-    if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
-      issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });
-    }
-  }
-  if (issues.length) {
-    res.status(400).json({ error: 'This playbook cannot run yet.', issues });
+  const started = startPlaybookRun(playbook);
+  if ('runId' in started) {
+    res.json(started);
     return;
   }
-  const id = `run_${crypto.randomUUID().slice(0, 8)}`;
-  const order = executionOrder(playbook);
-  savePlaybookRun({
-    id,
-    playbookId: playbook.id,
-    playbookName: playbook.name,
-    startedAt: new Date().toISOString(),
-    status: 'running',
-    nodes: order.map((node) => ({ nodeId: node.id, status: 'waiting' as const })),
-  });
-  res.json({ runId: id });
-  enqueue(async () => {
-    const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
-    saveRun(playbookRunReport(playbook, run));
-  }).catch((error) => {
-    const reason = message(error, 'The playbook run failed.');
-    console.error(reason);
-    failPlaybookRun(id, reason);
-  });
+  res.status(400).json(started);
 });
+
+app.use(createAgentRouter({ enqueue, startPlaybookRun, busy: () => pending > 0 }));
 
 closeInterruptedPlaybookRuns();
 

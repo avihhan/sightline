@@ -140,7 +140,7 @@ export function Reports({
   selectedId?: string;
   onSelect: (runId: string) => void;
 }) {
-  const selected = runs.find((run) => run.id === selectedId) ?? runs[0] ?? null;
+  const selected = (selectedId ? runs.find((run) => run.id === selectedId) : runs[0]) ?? null;
   const percyUrl = percyBuildLink(selected?.percyUrl);
 
   return (

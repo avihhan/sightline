@@ -3,7 +3,8 @@ import { AGENT_PAGE_CAP, buttonsForMap, caseFromJourneys, changedRegionTarget, e
 import { discoverRoutes, type DiscoveredLink } from '../shared/explore.ts';
 import type { Playbook } from '../shared/playbooks.ts';
 import { DESKTOP_VIEWPORT, type CaseResult, type ElementTarget, type TestCase } from '../shared/types.ts';
-import { getAccount } from './accounts.ts';
+import { getAccount, type Account } from './accounts.ts';
+import { looksSignedOut } from './auth/detect.ts';
 import { establishSession } from './auth/manager.ts';
 import { SessionRuntime } from './auth/runtime.ts';
 import { closeStartupDialog, settle } from './explore-routes.ts';
@@ -272,6 +273,100 @@ async function observeJourneys(page: Page, journeys: PlannedJourney[]) {
   }
 }
 
+export const AGENT_MAP_PAGE_MAX = 24;
+
+export type MappedRoute = { url: string; path: string; label: string; nav: boolean };
+export type MappedPage = MapPage & { routes: MappedRoute[] };
+
+function pageLimit(maxPages: number | undefined) {
+  if (maxPages == null || !Number.isFinite(maxPages)) return AGENT_PAGE_CAP;
+  return Math.min(AGENT_MAP_PAGE_MAX, Math.max(1, Math.floor(maxPages)));
+}
+
+/** BFS the same way prompt exploration does, and keep the routes found on each page. */
+async function crawlPages(page: Page, startUrl: string, maxPages: number): Promise<MappedPage[]> {
+  const start = new URL(startUrl);
+  const pages: MappedPage[] = [];
+  const seen = new Set<string>();
+  const queue: string[] = [];
+  const visit = async (url: string) => {
+    if (pages.length >= maxPages) return;
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => undefined);
+    await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+    if (!page.url().startsWith(start.origin)) return;
+    const mapped = await readMapPage(page);
+    if (seen.has(mapped.path)) return;
+    seen.add(mapped.path);
+    const links = await readLinks(page);
+    const found = discoverRoutes(page.url(), links, 24);
+    pages.push({
+      ...mapped,
+      routes: found.map((route) => ({ url: route.url, path: route.path, label: route.label, nav: route.nav })),
+    });
+    const ordered = [...found.filter((route) => route.nav), ...found.filter((route) => !route.nav)];
+    for (const route of ordered) {
+      if (!seen.has(route.path) && !queue.includes(route.url)) queue.push(route.url);
+    }
+  };
+  await visit(page.url().startsWith('http') ? page.url() : startUrl);
+  while (queue.length && pages.length < maxPages) {
+    const next = queue.shift() as string;
+    await visit(next);
+  }
+  if (pages.length === 0) throw new Error('No pages were mapped.');
+  return pages;
+}
+
+async function crawlPrepared(page: Page, startUrl: string, account: Account | null, maxPages: number) {
+  const start = new URL(startUrl);
+  if (!page.url().startsWith(start.origin)) {
+    await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+  }
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
+  const signInPage = !account && (await looksSignedOut(page));
+  const pages = await crawlPages(page, startUrl, maxPages);
+  return { pages, signInPage };
+}
+
+/**
+ * Open the site, sign in when an account is given, and map up to maxPages (default 8, cap 24).
+ * Pass page to crawl a browser the caller already opened and will keep using.
+ */
+export async function mapSite(options: {
+  startUrl: string;
+  account: Account | null;
+  maxPages?: number;
+  page?: Page;
+}) {
+  const maxPages = pageLimit(options.maxPages);
+  if (options.page) return crawlPrepared(options.page, options.startUrl, options.account, maxPages);
+  let browser: Browser | null = null;
+  let runtime: SessionRuntime | null = null;
+  try {
+    browser = await chromium.launch({ headless: true });
+    runtime = new SessionRuntime(browser);
+    const account = options.account;
+    const context = account ? await runtime.acquire(account, 'reuse') : await browser.newContext({ viewport });
+    let page = await context.newPage();
+    await page.goto(options.startUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+    if (account) {
+      const established = await establishSession({
+        page,
+        account,
+        block: { id: 'explore_login', type: 'authentication', accountId: account.id, session: 'reuse', fallback: 'pause' },
+        runtime,
+        skipReuse: false,
+      });
+      if (!established.ok) throw new Error(established.detail || 'Sign-in did not finish.');
+      page = established.page;
+    }
+    return await crawlPrepared(page, options.startUrl, account, maxPages);
+  } finally {
+    await runtime?.close();
+    await browser?.close().catch(() => undefined);
+  }
+}
+
 export async function runPromptExploration(id: string) {
   const job = jobs.get(id);
   if (!job) return;
@@ -296,37 +391,8 @@ export async function runPromptExploration(id: string) {
       if (!established.ok) throw new Error(established.detail || 'Sign-in did not finish.');
       page = established.page;
     }
-    const start = new URL(job.startUrl);
-    if (!page.url().startsWith(start.origin)) {
-      await page.goto(job.startUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
-    }
-    await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
-
-    const pages: MapPage[] = [];
-    const seen = new Set<string>();
-    const queue: string[] = [];
-    const visit = async (url: string) => {
-      if (pages.length >= AGENT_PAGE_CAP) return;
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => undefined);
-      await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => undefined);
-      if (!page.url().startsWith(start.origin)) return;
-      const mapped = await readMapPage(page);
-      if (seen.has(mapped.path)) return;
-      seen.add(mapped.path);
-      pages.push(mapped);
-      const links = await readLinks(page);
-      const routes = discoverRoutes(page.url(), links, 24);
-      const ordered = [...routes.filter((route) => route.nav), ...routes.filter((route) => !route.nav)];
-      for (const route of ordered) {
-        if (!seen.has(route.path) && !queue.includes(route.url)) queue.push(route.url);
-      }
-    };
-    await visit(page.url().startsWith('http') ? page.url() : job.startUrl);
-    while (queue.length && pages.length < AGENT_PAGE_CAP) {
-      const next = queue.shift() as string;
-      await visit(next);
-    }
-    if (pages.length === 0) throw new Error('No pages were mapped.');
+    const mapped = await mapSite({ startUrl: job.startUrl, account, maxPages: AGENT_PAGE_CAP, page });
+    const pages = mapped.pages.map(({ routes: _routes, ...item }) => item);
     job.pages = pages;
 
     const plan = planJourneys(job.prompt, pages);

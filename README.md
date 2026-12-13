@@ -1,48 +1,20 @@
 # Sightline
 
-**Version 2.4**
+Sightline tests the UX of a web app on your machine. Point it at the app you are building, on localhost or a deployed URL. Write the outcome you expect: a route loads, a button opens a dialog, a form keeps the value you typed, a signed-in user lands on the right page. Sightline opens that app in Chromium, runs the steps, and reports whether the app matched, including the step that failed, what was expected, what happened, and a screenshot.
 
-Sightline is a local platform for checking the UX of any website. You write the workflow and the outcome you expect. Sightline opens the site in Chromium, runs the workflow you built, and reports whether the site matched that outcome, including the step where it failed.
+A developer uses it in three ways.
 
-Version 2.4 runs on this machine, in headless Chromium, at one desktop size (1280×720). A playbook can branch, and each branch runs to the end before the next branch starts. Workflows are built and run on the Playbooks canvas. **Explore** drafts a playbook from a page, tries safe buttons and search fields when asked, and lets you revise that draft before saving it.
+- **Build the test.** On the Playbooks canvas, connect actions and checks, save the playbook, and run it.
+- **Draft the test from a sentence.** In Explore, give the start URL and what to test. Sightline maps the app, tries the matching controls, and leaves a draft you approve before it is saved.
+- **Let a coding agent write the test.** The agent maps the app through the local API or MCP, writes a playbook from the pages and controls it found, and runs it. You open the playbook and the report in Sightline. Setup is in [Use Sightline from an agent](#use-sightline-from-an-agent).
 
-## What changed in Version 2
-
-Version 1 was a straight line of blocks, with no saved sign-in. Version 2 adds:
-
-- **Accounts and sessions.** Sign in once and reuse that browser session across the workflow. Methods are email and password, an email or SMS code from a mailbox you authorize, single sign-on with a test account, and a manual sign-in when a person has to finish in the browser.
-- **Labeled sign-in fields.** A site does not have to use the labels "username" and "password". Password can be left off. Secret values stay in an encrypted store, not in the workflow.
-- **Waits.** Pause after the page opens, or before a block, for a preset time or a custom number of seconds.
-- **Failure handling on interactions.** An interaction can stop the workflow or record the failure and continue. Version 1 always stopped.
-- **Playbook Builder.** Build a workflow on a canvas: drag blocks, connect them, configure them, save the graph, and run it. Execution order comes from the connections. Several outgoing connections are walked one branch at a time, depth-first.
-- **Collapsible panels.** The sidebar, and the block settings panel in the Playbook Builder, can be collapsed. The choice is remembered in the browser.
-
-## What changed in Version 2.1
-
-- **Playbooks replace test cases.** The Test cases screen is gone. The dashboard runs playbooks. A sequence saved on the Blocks page can be placed on the canvas as one block, and a wait belongs on that block.
-- **A loose block does not stop the run.** A block with no connection is skipped. The run follows the connected workflow. Two separate workflows, a loop, or a block on that workflow that is missing its settings still stop the run.
-- **Sign-in help is a popup.** When a saved session has to be refreshed and automatic sign-in does not finish, including a code page that stays on Verifying, Sightline opens a browser window and a dialog. Finish signing in, then choose **I’ve signed in**.
-- **Run marks stay with the run.** Opening a playbook, or reloading the page, does not paint the previous run onto the blocks. **Refresh** clears the marks on the canvas. The report is kept.
-
-## What changed in Version 2.2
-
-- **Explore maps routes.** Give a start URL and, when the page needs a sign-in, an existing account. Sightline opens that page, reads the links on it, and lists the same-site routes. It does not click through the product.
-- **A playbook is saved only when you approve it.** The list is a draft. **Save playbook** stores it and opens it on the canvas. **Discard** drops it. Login is the start when you chose an account, then each route is its own branch: open the URL, then check that the path matches. One route failing does not stop the others.
-
-## What changed in Version 2.3
-
-- **A sentence filters the route map.** After the links are read, **What should this playbook cover?** keeps part of that list. “Test all URL routes” keeps every mapped route. “Test the main functionality” keeps header and navigation links. “Stay on this page,” or a page name from the list, keeps that route. Routes that do not match are shown as left out and are not saved.
-- **The sentence cannot invent a page.** A name that was not on the map matches nothing, and Save stays off. A sentence about buttons or forms keeps the named route and says this step does not click or fill anything.
-
-## What changed in Version 2.4
-
-- **Explore tries safe buttons and search fields.** A sentence such as “Test all buttons on this page” opens that page and tries up to eight controls. A control is kept only when the click or the search changes the path, the query, a dialog, or the heading. Delete, pay, and send are listed and not clicked. Other fields are left alone.
-- **A dialog that is already open is closed first.** Sightline waits for the page to finish its own redirect, then closes a panel such as What’s new before trying controls. The playbook includes that close step. A URL the page sets by itself is not credited to a button.
-- **Revise the draft before saving.** **Revise this draft** can drop a branch, keep only a named branch, add a heading check for text already on the draft, or turn a path check into an exact path. A heading that was not found is not added. Save stays off if every branch is dropped.
-
-Google Cloud hosting, other browsers, other device sizes, branches that run at the same time, and a conversational case builder are still later work.
+The run stays on this machine, in headless Chromium, at 1280×720. Sign in once with a saved test account and reuse that session. A visual step can send a snapshot to Percy so you can compare the screen with an approved image.
 
 ## Features
+
+### Product
+
+**Product** explains what Sightline does and how a run moves from an outcome, to steps, to Chromium, to a report. It links to Playbooks, Explore, Accounts, and Reports. Open it from the sidebar or at `#/product`.
 
 ### Dashboard
 
@@ -54,13 +26,11 @@ A playbook has a name, a start URL, an optional description, and the outcome you
 
 ### Explore
 
-**Explore** is the first step of mapping a site from the page itself. Enter a start URL, choose an account if the page requires a sign-in, and choose how many routes to keep (8, 12, or 24). **Map routes** opens the page. A stale session uses the same sign-in popup as a playbook.
+**Explore** builds a playbook from a prompt. Enter a start URL, choose an account when the page requires a sign-in, and write **What should this playbook test?** **Build playbook** maps up to 8 pages (24 if you raise the cap from an agent), tries the matching controls, and checks what changed.
 
-The result is a list of same-site links found on that page. Other sites and file links are left out. Write what the playbook should cover, or use one of the examples. The list marks routes the sentence leaves out.
+A control is kept when the click or the search changes the path, the query, a dialog, or the heading. Delete, pay, and send are listed and left unclicked. Sightline waits for the page to finish its own redirect, then closes a panel that is already open, such as What’s new, before trying controls. That close step is part of the draft. A URL the page sets by itself is not credited to a button.
 
-If the sentence asks to test buttons or fields, Sightline tries the safe ones on the selected page and keeps a branch only when the page changes. A dialog that is already open is closed before those tries. Search fields are limited to search, filter, find, and query.
-
-**Revise this draft** edits the list without opening the browser again. Drop a branch, keep only one, check a heading whose text is already on the draft, or use an exact path. Nothing is stored until you choose **Save playbook**. The saved playbook uses the blocks the runner already knows: Login when an account was chosen, then one branch per route or control.
+The draft lists the steps from that run, including steps that failed. **Revise this draft** can drop a branch, keep only a named branch, add a heading check for text already on the draft, or turn a path check into an exact path. A heading that was not on the page is not added. **Discard** drops the draft. Nothing is stored until **Save playbook**. Save stays off when the prompt names a page that was not on the map, or when every branch has been dropped. The saved playbook uses the blocks the runner already knows. When you chose an account, Login is the start, and each route is its own branch. One route failing does not stop the others. A stale session uses the same sign-in popup as a playbook.
 
 ### Validation blocks
 
@@ -138,6 +108,12 @@ During a run each block shows waiting, running, passed, failed, skipped, or canc
 
 **Arrange** lays a single path in a row and stacks branches under one another. Duplicate and delete apply to a block or to the whole playbook. Unsaved edits are marked, and leaving the page asks before discarding them.
 
+### Visual comparison
+
+A visual block sends a snapshot to Percy, of the full page at 1280 pixels wide or of one region. Percy compares it with the approved snapshot of that name. Set `PERCY_TOKEN` in `sightline/.env`. Sightline starts Percy for the run and finishes the build when the run ends. The token is not saved in the playbook. The report and the playbook link to that Percy build. Explore can snapshot the region a control changed when the token is set.
+
+A failure screenshot can outline the element the check was looking for.
+
 ### Reports
 
 Each case in a report is marked matched or not matched, with:
@@ -155,9 +131,21 @@ Blocks that came from a saved block are labelled with that block's name.
 
 Runs are queued, so only one Chromium session runs at a time.
 
+### Workspace
+
+Opening a playbook, or reloading the page, does not paint the previous run onto the blocks. **Refresh** clears the marks on the canvas. The report is kept.
+
+Deep links open a saved page. `#/playbooks/:id` opens that playbook on the canvas, `#/reports/:runId` opens that report, `#/accounts` opens Accounts, and `#/product` opens Product. Vite writes the URL it opened to `sightline/data/app-url`, and those links use that address. Set `SIGHTLINE_APP_URL` to override it.
+
+The sidebar, and the block settings panel in the Playbook Builder, can be collapsed. The choice is remembered in the browser.
+
+### Agents
+
+A coding agent can map the site, read the step reference, check a playbook, save it, and run it. The agent uses the headings, buttons, and fields the map returned. It does not create accounts. A run the agent started uses the same browser window and **I've signed in** dialog as a run from the canvas. The helper CLI, the skill, and the MCP server are described in [Use Sightline from an agent](#use-sightline-from-an-agent).
+
 ## Still planned
 
-These were named for a later version and are not in Version 2.4:
+These are not built yet:
 
 - hosting on Google Cloud
 - Firefox, WebKit, and other browsers
@@ -190,14 +178,14 @@ cd sightline
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173).
+Open the URL Vite prints. The configured port is 5173; if that port is taken, Vite uses the next free one. Sightline writes the URL it opened to `sightline/data/app-url`, and agent links use that address. Set `SIGHTLINE_APP_URL` to override it.
 
 That starts two processes:
 
-- the web app, served by Vite on port 5173
+- the web app, served by Vite
 - the API, on `127.0.0.1:8787`
 
-Vite forwards `/api` and `/screenshots` to the API, so the browser only talks to port 5173. The API binds to localhost and is not exposed on your network.
+Vite forwards `/api` and `/screenshots` to the API, so the browser only talks to the Vite port. The API binds to localhost and is not exposed on your network.
 
 `npm start` runs the API on its own, without the web app. Day-to-day use is `npm run dev`.
 
@@ -215,6 +203,75 @@ Set `PORT` to move the API off 8787. Set `SIGHTLINE_DATA` to store cases, accoun
 4. Select each block and fill in its settings.
 5. Save, then choose **Execute**.
 
+## Use Sightline from an agent
+
+A coding agent can write and run a playbook against the local API. The agent does not create accounts and does not drive the browser itself. If the site needs a sign-in, the account must already exist on the Accounts screen. If the named account is missing, or the page is a sign-in page and no account was given, the agent stops and sends the accounts link (`#/accounts` on the app URL).
+
+When a run needs a person to finish signing in, `signIn` is set. Finish in the browser window Sightline opened, then click **I've signed in**. After you confirm, the agent can call `POST /api/auth/continue`. `POST /api/auth/cancel` abandons that sign-in.
+
+### Install the skill
+
+Copy `sightline/agent/skills/sightline` into one of:
+
+- `~/.claude/skills/`
+- `~/.cursor/skills/`
+- `~/.agents/skills/`
+- a project's `.claude/skills/`
+
+An agent that does not load skills can take `sightline/agent/skills/sightline/SKILL.md` as a rule. The helper is `node <skill-dir>/scripts/sightline.mjs`. `SIGHTLINE_API` overrides the API base, which defaults to `http://127.0.0.1:8787`. Set it when `PORT` is not 8787.
+
+### MCP
+
+The server speaks MCP on stdio and calls the local API. `npm run mcp` from `sightline/` starts it. Point the client at that folder so `npx` can resolve `tsx`. Replace `<abs path>` with the absolute path of this repo.
+
+Claude Code, from the `sightline` folder:
+
+```bash
+claude mcp add sightline -- npx tsx <abs path>/sightline/mcp/server.ts
+```
+
+Cursor, in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "sightline": {
+      "command": "npx",
+      "args": ["tsx", "<abs path>/sightline/mcp/server.ts"],
+      "cwd": "<abs path>/sightline"
+    }
+  }
+}
+```
+
+Antigravity uses the same command and args in its MCP config, `mcp_config.json`, with the working directory set to the `sightline` folder.
+
+### API
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/agent/status` | Whether the API is up, the app URL, whether a run is busy, and a sign-in prompt if one is waiting |
+| `GET /api/agent/accounts` | Saved accounts and the accounts link. Does not create an account |
+| `POST /api/agent/map` | Start a site map. Returns an id. Optional `account`, and `maxPages` up to 24 |
+| `GET /api/agent/map/:id` | Map status, pages, whether the page is a sign-in page, and a sign-in prompt |
+| `GET /api/agent/reference` | Interactions, checks, conditions, targets, and roles |
+| `POST /api/agent/playbooks/check` | Validate a playbook. Returns `issues` without saving |
+| `POST /api/agent/playbooks` | Save a playbook and, by default, start a run. Returns the playbook and report links |
+| `GET /api/agent/runs/:runId` | Run status, failures, Percy URL, links, and a sign-in prompt |
+| `POST /api/auth/continue` | Continue after the person has signed in |
+| `POST /api/auth/cancel` | Cancel a sign-in that is waiting |
+
+Errors are JSON `{ "error", "issues"? }`.
+
+### Links
+
+The app URL is the one in `sightline/data/app-url`, or `SIGHTLINE_APP_URL` when that is set.
+
+- `#/product` opens the product description
+- `#/playbooks/:id` opens the playbook on the canvas, where blocks can be added
+- `#/reports/:runId` opens the report
+- `#/accounts` opens Accounts
+
 ## Where data is stored
 
 | Path | Contents |
@@ -224,6 +281,7 @@ Set `PORT` to move the API off 8787. Set `SIGHTLINE_DATA` to store cases, accoun
 | `sightline/data/accounts.bin` | Encrypted account records |
 | `sightline/data/sessions/` | Encrypted browser sessions, one file per account |
 | `sightline/data/secret.key` | The key for those files. It stays on this machine. |
+| `sightline/data/app-url` | The web app URL Vite opened, used in agent links |
 
 All of `sightline/data/` is local and is left out of git. Case text is still plain text inside `db.json`. Account secrets and sessions are encrypted, and they are not copied into reports. Do not commit the data folder, and do not put a real password in a case field you plan to share.
 
@@ -231,7 +289,7 @@ All of `sightline/data/` is local and is left out of git. Case text is still pla
 
 ```
 sightline/
-  src/                 React app: dashboard, playbooks, explore, blocks, accounts, reports
+  src/                 React app: product, dashboard, playbooks, explore, blocks, accounts, reports
   server/              Express API and the workflow runner
     orchestrator.ts    Runs a case's blocks in series and writes the report
     playbook-runner.ts Runs a playbook graph, one branch at a time
@@ -242,7 +300,9 @@ sightline/
     store.ts           Reads and writes db.json
     vault.ts           Encrypts accounts and sessions
   shared/              Types and block definitions used by the app and the API
-  data/                Local database, sessions, and screenshots (not in git)
+  agent/skills/sightline/  Skill, step reference, and the sightline.mjs CLI for coding agents
+  mcp/server.ts        MCP server (stdio) that calls the local API
+  data/                Local database, sessions, screenshots, and app-url (not in git)
 automated-ux-testing/  A separate Playwright Test suite for the AEGIS dashboard
 ```
 
@@ -256,6 +316,7 @@ Run these from `sightline/`.
 | --- | --- |
 | `npm run dev` | Starts the web app and the API together, and reloads when files change |
 | `npm start` | Starts the API only |
+| `npm run mcp` | Starts the MCP server on stdio for a coding agent |
 | `npx tsc --noEmit` | Typechecks the app, the API, and the shared code |
 
 ## Stack
@@ -265,7 +326,8 @@ Run these from `sightline/`.
 - Playwright (`@playwright/test`) for Chromium and for assertions
 - React Flow for the playbook canvas
 - TypeScript
-- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so Version 2.4 has no database to install
+- `@modelcontextprotocol/sdk` and `zod` for the MCP server (`npm run mcp`)
+- A JSON file for playbooks and reports, and encrypted files for accounts and sessions, so there is no database to install
 
 ## The AEGIS test suite
 

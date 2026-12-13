@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sightline — check a site against the outcome you wrote down</title>
+    <meta
+      name="description"
+      content="Sightline tests the UX of a web app on your machine. Write the outcome, run it in Chromium, and read the report."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bg: #07100d;
+        --raised: #09130f;
+        --ink: #f4f8f6;
+        --muted: rgba(244, 248, 246, 0.62);
+        --dim: rgba(255, 255, 255, 0.5);
+        --line: rgba(255, 255, 255, 0.12);
+        --mint: #00e783;
+        --cta: #13d88d;
+        --cta-ink: #03110c;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font-family: Manrope, system-ui, sans-serif;
+        background:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          var(--bg);
+        background-size: 72px 72px, 72px 72px, auto;
+      }
+      a { color: var(--mint); }
+      img { max-width: 100%; display: block; }
+      .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        backdrop-filter: blur(16px);
+        background: rgba(7, 16, 13, 0.88);
+        border-bottom: 1px solid var(--line);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        min-height: 72px;
+      }
+      .brand {
+        color: var(--ink);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 22px;
+        letter-spacing: -0.04em;
+      }
+      nav { display: flex; gap: 18px; margin-left: auto; align-items: center; }
+      nav a.quiet { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
+      nav a.quiet:hover { color: var(--ink); }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 12px;
+        padding: 10px 18px;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #eff5f2;
+        background: rgba(255, 255, 255, 0.035);
+      }
+      .button.primary { background: var(--cta); color: var(--cta-ink); border-color: transparent; }
+      .button.primary:hover { filter: brightness(1.05); }
+      .button.large { padding: 14px 22px; font-size: 16px; }
+      .hero { padding: 72px 0 36px; }
+      .eyebrow {
+        margin: 0 0 12px;
+        color: var(--mint);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 0 0 16px;
+        font-size: clamp(40px, 6vw, 68px);
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        max-width: 14ch;
+      }
+      .lede { margin: 0 0 28px; max-width: 38rem; color: var(--muted); font-size: 18px; line-height: 1.5; }
+      .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
+      .shot {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+        background: var(--raised);
+      }
+      .shot img { width: 100%; height: auto; }
+      .shot figcaption { padding: 12px 16px 14px; color: var(--dim); font-size: 13px; }
+      section { padding: 56px 0; }
+      h2 { margin: 0 0 12px; font-size: 36px; letter-spacing: -0.04em; line-height: 1.05; }
+      h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.02em; }
+      .section-lead { margin: 0 0 28px; max-width: 40rem; color: var(--muted); line-height: 1.55; }
+      .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .card {
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: rgba(9, 19, 15, 0.9);
+      }
+      .card p { margin: 0; color: var(--muted); line-height: 1.5; }
+      .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
+      .code {
+        margin: 0 0 22px;
+        padding: 16px 18px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: rgba(0, 0, 0, 0.28);
+        color: var(--ink);
+        overflow: auto;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .table-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 14px; margin: 18px 0 22px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+      th { color: var(--ink); font-size: 13px; }
+      td { color: var(--muted); line-height: 1.45; }
+      tr:last-child td { border-bottom: 0; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 0.92em;
+        color: var(--mint);
+      }
+      td code, th code { color: var(--ink); }
+      .band {
+        margin: 20px 0 72px;
+        padding: 28px;
+        border-radius: 18px;
+        border: 1px solid rgba(19, 216, 141, 0.35);
+        background: rgba(19, 216, 141, 0.08);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 18px;
+      }
+      .band h2 { font-size: 28px; margin-bottom: 6px; }
+      .band p { margin: 0; color: var(--muted); }
+      footer { border-top: 1px solid var(--line); padding: 22px 0 36px; color: var(--dim); font-size: 14px; }
+      footer .wrap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      footer a { color: var(--ink); font-weight: 600; text-decoration: none; }
+      @media (max-width: 800px) {
+        .cards, .gallery, .band { grid-template-columns: 1fr; display: grid; }
+        .band { align-items: start; }
+        nav .quiet { display: none; }
+        h1 { max-width: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#top">Sightline</a>
+        <nav>
+          <a class="quiet" href="#about">About</a>
+          <a class="quiet" href="#api">API</a>
+          <a class="button primary" href="https://github.com/avihhan/sightline">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <div class="wrap hero">
+        <p class="eyebrow">Version 2.6</p>
+        <h1>Check a site against the outcome you wrote down.</h1>
+        <p class="lede">
+          Sightline tests the UX of a web app on your machine. Point it at localhost or a deployed URL, write what should happen, and it runs those steps in Chromium. The report shows the step that failed, what was expected, what happened, and a screenshot.
+        </p>
+        <div class="actions">
+          <a class="button primary large" href="https://github.com/avihhan/sightline">Use it from GitHub</a>
+          <a class="button large" href="#api">Read the API</a>
+        </div>
+        <figure class="shot">
+          <img src="images/playbook-builder.png" alt="The Sightline playbook canvas, with a block library and a multi-branch route check." />
+          <figcaption>Playbooks. Connect actions and checks, then choose Execute.</figcaption>
+        </figure>
+      </div>
+
+      <section id="about">
+        <div class="wrap">
+          <h2>About the product</h2>
+          <p class="section-lead">
+            The run stays on this machine, in headless Chromium at 1280×720. Sign in once with a saved test account and reuse that session. A visual step can send a snapshot to Percy.
+          </p>
+          <div class="cards">
+            <article class="card">
+              <h3>Build the test</h3>
+              <p>On the Playbooks canvas, connect actions and checks, save the playbook, and run it. Branches finish one after another on the same page.</p>
+            </article>
+            <article class="card">
+              <h3>Draft it from a sentence</h3>
+              <p>In Explore, give the start URL and what to test. Sightline maps the app, tries the matching controls, and leaves a draft you approve before it is saved.</p>
+            </article>
+            <article class="card">
+              <h3>Let an agent write it</h3>
+              <p>A coding agent maps the app through the local API or MCP, writes a playbook from the controls it found, and runs it. You open the playbook and the report in Sightline.</p>
+            </article>
+          </div>
+          <div class="gallery">
+            <figure class="shot">
+              <img src="images/dashboard.png" alt="Dashboard with playbook count, the latest run, and recent reports." />
+              <figcaption>Dashboard. Latest result and recent reports.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="images/accounts.png" alt="Accounts screen with a saved test account and manual sign-in." />
+              <figcaption>Accounts. The playbook stores the account name, not the password.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="images/report-matched.png" alt="A matched report with expected output beside what was confirmed." />
+              <figcaption>A run that matched.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="images/report-did-not-match.png" alt="A report that did not match, with the failing step and what Chromium found." />
+              <figcaption>A run that did not match, with the failing step.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="api">
+        <div class="wrap">
+          <h2>API</h2>
+          <p class="section-lead">
+            The web app, a coding agent, and CI call the same process. It binds to localhost and is not exposed on your network. Vite forwards <code>/api</code> from the app.
+          </p>
+          <pre class="code">http://127.0.0.1:8787/api/...</pre>
+          <p class="section-lead">Clone the repo, then start the app from <code>sightline/</code>:</p>
+          <pre class="code">npm install
+npx playwright install chromium
+npm run dev</pre>
+          <p class="section-lead">Errors are JSON <code>{ "error", "issues"? }</code>. A missing resource is <code>404</code>. A body the server cannot accept is <code>400</code>.</p>
+          <h3>Agent</h3>
+          <p class="section-lead">These routes are what a coding agent and the CI helper call. They do not create accounts.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Method and path</th><th>What it does</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>GET /api/agent/status</code></td><td>Whether the API is up, the app URL, whether a run is busy, and a sign-in prompt if one is waiting.</td></tr>
+                <tr><td><code>GET /api/agent/accounts</code></td><td>Saved accounts by id, name, origin, and method. No secrets.</td></tr>
+                <tr><td><code>POST /api/agent/map</code></td><td>Start a site map. Body: <code>startUrl</code>, optional <code>account</code>, optional <code>maxPages</code> from 1 to 24. Returns <code>202</code> and an id.</td></tr>
+                <tr><td><code>GET /api/agent/map/:id</code></td><td>Map status, pages, whether the page is a sign-in page, and a sign-in prompt.</td></tr>
+                <tr><td><code>GET /api/agent/reference</code></td><td>Interactions, checks, conditions, targets, and roles.</td></tr>
+                <tr><td><code>POST /api/agent/playbooks/check</code></td><td>Validate a playbook. Returns issues and does not save.</td></tr>
+                <tr><td><code>POST /api/agent/playbooks</code></td><td>Save a playbook and, unless <code>run</code> is false, start a run. Returns the playbook and report links.</td></tr>
+                <tr><td><code>GET /api/agent/runs/:runId</code></td><td>Run status, pass and fail counts, Percy URL, links, and a sign-in prompt.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="section-lead">
+            The app also exposes playbooks, cases, reports, saved blocks, accounts, sign-in, and Explore. The full list, install steps, MCP setup, and CI workflow are in the API overview on GitHub.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/avihhan/sightline/blob/main/docs/api/overview.md">API overview on GitHub</a>
+            <a class="button" href="https://github.com/avihhan/sightline">Repository</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="wrap">
+        <div class="band">
+          <div>
+            <h2>Run it from the repo</h2>
+            <p>Node.js 20 or newer. The API stays on your machine.</p>
+          </div>
+          <a class="button primary large" href="https://github.com/avihhan/sightline">github.com/avihhan/sightline</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Sightline 2.6</span>
+        <a href="https://github.com/avihhan/sightline">GitHub</a>
+      </div>
+    </footer>
+  </body>
+</html>

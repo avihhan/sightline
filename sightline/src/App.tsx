@@ -5,6 +5,7 @@ import { api } from './api';
 import { Accounts } from './screens/Accounts';
 import { Blocks } from './screens/Blocks';
 import { Dashboard } from './screens/Dashboard';
+import { Docs } from './screens/Docs';
 import { Explore } from './screens/Explore';
 import { Playbooks } from './screens/Playbooks';
 import { Product } from './screens/Product';
@@ -17,7 +18,8 @@ type Screen =
   | { name: 'explore' }
   | { name: 'blocks' }
   | { name: 'accounts' }
-  | { name: 'reports'; runId?: string };
+  | { name: 'reports'; runId?: string }
+  | { name: 'docs' };
 
 function parseHash(hash: string): Screen {
   const [name, rawId] = hash.replace(/^#/, '').split('/').filter(Boolean);
@@ -42,6 +44,8 @@ function parseHash(hash: string): Screen {
       return { name: 'accounts' };
     case 'reports':
       return id ? { name: 'reports', runId: id } : { name: 'reports' };
+    case 'docs':
+      return { name: 'docs' };
     default:
       return { name: 'dashboard' };
   }
@@ -83,6 +87,7 @@ function NavIcon({ name }: { name: Screen['name'] | 'collapse' | 'expand' }) {
     blocks: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z',
     accounts: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0',
     reports: 'M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5',
+    docs: 'M6 4h9l3 3v13H6zM15 4v3h3M9 11h6M9 15h4',
     collapse: 'M15 6l-6 6 6 6',
     expand: 'M9 6l6 6-6 6',
   };
@@ -272,6 +277,7 @@ export function App() {
     { name: 'blocks', label: 'Blocks' },
     { name: 'accounts', label: 'Accounts' },
     { name: 'reports', label: 'Reports' },
+    { name: 'docs', label: 'Docs' },
   ];
 
   return (
@@ -364,6 +370,7 @@ export function App() {
         {screen.name === 'reports' ? (
           <Reports runs={runs} selectedId={screen.runId} onSelect={(runId) => open({ name: 'reports', runId })} />
         ) : null}
+        {screen.name === 'docs' ? <Docs /> : null}
       </main>
       {assist ? (
         <div className="assist-backdrop">

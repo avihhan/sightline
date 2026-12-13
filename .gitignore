@@ -12,3 +12,8 @@ sightline/data/
 **/blob-report/
 **/playwright/.cache/
 **/playwright/.auth/
+
+# Vercel local project link
+.vercel/
+
+.vercel

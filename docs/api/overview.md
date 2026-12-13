@@ -299,6 +299,7 @@ When a run needs a person to finish signing in, `signIn` is set. Finish in the b
 
 The app URL is the one in `sightline/data/app-url`, or `SIGHTLINE_APP_URL` when that is set.
 
+- `#/docs` opens this API overview
 - `#/product` opens the product description
 - `#/playbooks/:id` opens the playbook on the canvas
 - `#/reports/:runId` opens the report

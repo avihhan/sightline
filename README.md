@@ -90,15 +90,6 @@ A pipeline runs the playbooks that cover the routes a UI change touches. The job
 
 For a startup shipping UI changes every few days, with no dedicated QA. Scores are a weighted judgment, not a measured benchmark: 30% write or revise a check the day the UI changes, 25% fail on a real break and stay quiet on a class rename, 20% run that check on the preview, 15% cost and setup, 10% how fast the suite is once it grows.
 
-| Product | Score |
-| --- | --- |
-| Sightline | 8.1 |
-| Playwright | 7.8 |
-| Mabl | 7.0 |
-| Cypress | 6.4 |
-
-**Yes** means the product does this in its normal workflow. **Partial** means it needs extra setup, a paid tier, or a weaker version. **No** means you build it yourself.
-
 | Checklist | Sightline | Playwright | Cypress | Mabl |
 | --- | --- | --- | --- | --- |
 | A check can start from a sentence the same day | Yes | No | No | Yes |

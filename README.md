@@ -95,6 +95,8 @@ A saved block cannot contain another saved block. Deleting a block that a playbo
 
 **Playbooks** is the canvas for the blocks the runner already knows how to execute, plus any sequence saved on the Blocks page. The library lists those blocks only.
 
+![Playbook Builder. The block library is on the left. The canvas shows a multi-branch route and control check, with Save, Execute, and Arrange in the toolbar.](docs/playbook-builder.png)
+
 1. Drag a block onto the canvas, or click it to add it.
 2. Connect the handles from left to right. The connections decide the order, not the position on the canvas.
 3. Select a block to name it and set its fields.

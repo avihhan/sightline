@@ -609,6 +609,22 @@ export function Playbooks({
           <input aria-label="Playbook name" value={draft.name} placeholder="Playbook name" onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
           <input aria-label="Start URL" value={draft.startUrl} placeholder="https://start" onChange={(event) => setDraft({ ...draft, startUrl: event.target.value })} />
           <input
+            aria-label="Routes this playbook covers"
+            value={(draft.routes ?? []).join(', ')}
+            placeholder="/, /#skills"
+            onChange={(event) => {
+              const value = event.target.value;
+              const parts = value.split(',');
+              const routes: string[] = [];
+              parts.forEach((part, index) => {
+                const trimmed = part.trim();
+                if (trimmed) routes.push(trimmed);
+                else if (index === parts.length - 1 && value.trimEnd().endsWith(',')) routes.push('');
+              });
+              setDraft({ ...draft, routes });
+            }}
+          />
+          <input
             aria-label="What this playbook confirms"
             value={draft.expectedOutput}
             placeholder="What this playbook should confirm"

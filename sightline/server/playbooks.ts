@@ -1,6 +1,7 @@
 import { VALIDATION_TYPES } from '../shared/blocks.ts';
 import {
   catalogItem,
+  cleanRoutes,
   createPlaybookNode,
   isPlaybookKind,
   type Playbook,
@@ -158,10 +159,53 @@ export function cleanPlaybook(input: unknown, id: string): Playbook {
     version: 1,
     executionMode: 'sequential',
     startUrl: text(body.startUrl) || 'https://',
+    routes: cleanRoutes(body.routes),
     expectedOutput: text(body.expectedOutput),
     startDelayMs: delayMs(body.startDelayMs),
     nodes,
     edges,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+/** A copy of the playbook whose origin is baseUrl. The saved playbook is left as it is. */
+export function playbookForBaseUrl(playbook: Playbook, baseUrl: string): Playbook {
+  let base: URL;
+  try {
+    base = new URL(baseUrl.trim());
+  } catch {
+    throw new Error('baseUrl must be a full URL, including https://.');
+  }
+  if ((base.protocol !== 'http:' && base.protocol !== 'https:') || !base.host) {
+    throw new Error('baseUrl must be a full URL, including https://.');
+  }
+  let saved: URL;
+  try {
+    saved = new URL(playbook.startUrl);
+  } catch {
+    throw new Error('The playbook start URL must be a full URL before it can run against another deployment.');
+  }
+  const moved = (url: URL) => {
+    url.protocol = base.protocol;
+    url.host = base.host;
+    return url.toString();
+  };
+  const start = new URL(playbook.startUrl);
+  return {
+    ...playbook,
+    startUrl: moved(start),
+    nodes: playbook.nodes.map((node) => {
+      if (node.block.type !== 'interaction' || node.block.kind !== 'navigate') return node;
+      const value = node.block.value.trim();
+      if (!/^https?:\/\//i.test(value)) return node;
+      let target: URL;
+      try {
+        target = new URL(value);
+      } catch {
+        return node;
+      }
+      if (target.origin !== saved.origin) return node;
+      return { ...node, block: { ...node.block, value: moved(target) } };
+    }),
   };
 }

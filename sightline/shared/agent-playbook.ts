@@ -8,7 +8,7 @@ import {
   describeBlock,
   formatDelay,
 } from './blocks.ts';
-import { arrangedPositions, createPlaybookNode, type Playbook, type PlaybookBlock, type PlaybookEdge, type PlaybookKind, type PlaybookNode } from './playbooks.ts';
+import { arrangedPositions, createPlaybookNode, normalizeRoute, type Playbook, type PlaybookBlock, type PlaybookEdge, type PlaybookKind, type PlaybookNode } from './playbooks.ts';
 import type { AuthBlock, ElementTarget, FailureMode, InteractionBlock, InteractionKind, TargetBy, ValidationBlock, ValidationType } from './types.ts';
 
 export type AgentIssue = { path?: string; message: string };
@@ -352,6 +352,20 @@ export function compileAgentPlaybook(
   }
   if (account) outline.push(`Login as ${account.name}`);
 
+  const routes: string[] = [];
+  if (body.routes != null) {
+    if (!Array.isArray(body.routes) || body.routes.some((item) => typeof item !== 'string')) {
+      issues.push(issue('routes', 'routes must be an array of paths, such as / or /#skills.'));
+    } else {
+      body.routes.forEach((item, index) => {
+        const route = normalizeRoute(item);
+        if (!route) issues.push(issue(`routes[${index}]`, 'a route must be a path, such as / or /#skills.'));
+        else if (!routes.includes(route)) routes.push(route);
+      });
+    }
+  }
+  if (routes.length) outline.push(`Routes: ${routes.join(', ')}`);
+
   if ('trunk' in body && !Array.isArray(body.trunk)) issues.push(issue('trunk', 'trunk must be an array of steps.'));
   if ('branches' in body && !Array.isArray(body.branches)) issues.push(issue('branches', 'branches must be an array.'));
   const trunkRaw = Array.isArray(body.trunk) ? body.trunk : [];
@@ -418,6 +432,7 @@ export function compileAgentPlaybook(
       version: 1,
       executionMode: 'sequential',
       startUrl,
+      routes,
       expectedOutput,
       startDelayMs: 0,
       nodes,
@@ -430,7 +445,7 @@ export function compileAgentPlaybook(
 
 export const AGENT_PLAYBOOK_FORMAT = {
   description:
-    'Compact JSON playbook. account is an existing account name or id; Sightline adds Login (session reuse, pause if sign-in needs a person) and does not create accounts. trunk steps run once after login. Each branch then runs from that fork, in order. A step is do (interaction), check (validation), wait (milliseconds), or visual (Percy snapshot name). Targets are {"role","name","exact?"} (exact defaults true) or one of {"text"}, {"label"}, {"placeholder"}, {"testid"}, {"css"}. onFailure defaults to stop on the trunk and continue inside a branch.',
+    'Compact JSON playbook. account is an existing account name or id; Sightline adds Login (session reuse, pause if sign-in needs a person) and does not create accounts. routes is an optional list of paths this playbook covers, such as / or /#skills. trunk steps run once after login. Each branch then runs from that fork, in order. A step is do (interaction), check (validation), wait (milliseconds), or visual (Percy snapshot name). Targets are {"role","name","exact?"} (exact defaults true) or one of {"text"}, {"label"}, {"placeholder"}, {"testid"}, {"css"}. onFailure defaults to stop on the trunk and continue inside a branch.',
   example: {
     name: 'Main routes',
     startUrl: 'https://app.example.com',
@@ -495,6 +510,19 @@ function assertCompiler() {
   }
   if (!good.playbook.description.startsWith('Created by Cursor from the prompt "routes".')) {
     throw new Error('Agent playbook description was not written.');
+  }
+  const routed = compileAgentPlaybook(
+    {
+      name: 'Skills',
+      startUrl: 'https://tushar25.com/',
+      expectedOutput: 'The skills section is on the page',
+      routes: ['#skills', '/#skills'],
+      branches: [{ name: 'Skills', steps: [{ do: 'navigate', value: '/#skills' }] }],
+    },
+    { accounts: [] },
+  );
+  if (routed.issues.length || routed.playbook?.routes?.join(',') !== '/#skills') {
+    throw new Error('Agent playbook routes were not kept as paths.');
   }
 }
 

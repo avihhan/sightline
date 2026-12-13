@@ -1,6 +1,6 @@
 # Sightline playbook format
 
-Compact JSON the agent writes. Sightline turns it into canvas blocks. `name`, `startUrl` (absolute), and `expectedOutput` are required. `description` is optional. `account` is the name or id of an account that already exists; Sightline puts Login first. Do not put a password in the file.
+Compact JSON the agent writes. Sightline turns it into canvas blocks. `name`, `startUrl` (absolute), and `expectedOutput` are required. `description` is optional. `routes` is an optional list of paths this playbook covers, such as `/` or `/#skills`. CI runs the playbook when a changed file maps to one of those paths. An empty list means CI does not select it. `account` is the name or id of an account that already exists; Sightline puts Login first. Do not put a password in the file.
 
 Login reuses the saved session and pauses if a person has to finish signing in. `trunk` runs once after that. Each branch then runs from that fork, in order. A trunk step with no `onFailure` stops. A branch step with no `onFailure` continues. `timeoutMs` and `delayMs` are optional milliseconds.
 

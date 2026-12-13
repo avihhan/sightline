@@ -1,0 +1,65 @@
+# Copy this file to .github/workflows/sightline.yml in the app repository.
+# It starts Sightline on the runner and runs playbooks whose routes match the changed UI files.
+# Playbooks are read from sightline/data. That folder is not in git. Restore db.json
+# before the run if the runner does not already have the playbooks you want.
+# Set the repository variable SIGHTLINE_BASE_URL to the deployment or preview URL.
+# PERCY_TOKEN is optional and is only needed when a playbook has a visual step.
+
+name: Sightline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  playbooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: List changed files
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD > "$GITHUB_WORKSPACE/changed.txt"
+          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            git show --name-only --pretty=format: HEAD > "$GITHUB_WORKSPACE/changed.txt"
+          else
+            git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" > "$GITHUB_WORKSPACE/changed.txt"
+          fi
+
+      - name: Install Sightline
+        working-directory: sightline
+        run: |
+          npm install
+          npx playwright install chromium --with-deps
+
+      - name: Run matching playbooks
+        working-directory: sightline
+        env:
+          BASE_URL: ${{ vars.SIGHTLINE_BASE_URL }}
+          PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+        run: |
+          npm run dev > "$RUNNER_TEMP/sightline.log" 2>&1 &
+          ready=0
+          for _ in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8787/api/agent/status; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != 1 ]; then
+            cat "$RUNNER_TEMP/sightline.log"
+            exit 1
+          fi
+          node agent/skills/sightline/scripts/sightline.mjs ci \
+            --base-url "$BASE_URL" \
+            --map "$GITHUB_WORKSPACE/sightline.routes.json" \
+            --files "$GITHUB_WORKSPACE/changed.txt"

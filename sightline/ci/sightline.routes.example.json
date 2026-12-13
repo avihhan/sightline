@@ -1,0 +1,8 @@
+{
+  "ui": ["src/**/*.tsx", "src/**/*.css"],
+  "routes": [
+    { "path": "/#skills", "files": ["src/sections/skills.tsx"] },
+    { "path": "/#education", "files": ["src/sections/education.tsx"] },
+    { "path": "*", "files": ["src/components/header.tsx", "src/app/layout.tsx"] }
+  ]
+}

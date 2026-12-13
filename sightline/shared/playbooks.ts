@@ -83,6 +83,8 @@ export type Playbook = {
   /** Branches run one after another, in depth-first connection order, on one page. */
   executionMode: 'sequential';
   startUrl: string;
+  /** Paths this playbook covers, such as `/` or `/#skills`. Empty means CI does not select it. */
+  routes?: string[];
   expectedOutput: string;
   /** Wait this long after the start page opens, before the first block. */
   startDelayMs?: number;
@@ -544,6 +546,43 @@ export function arrangedPositions(playbook: Pick<Playbook, 'nodes' | 'edges'>): 
   return positions;
 }
 
+/** A path plus an optional hash, such as `/` or `/#skills`. A full URL keeps its path and hash. */
+export function normalizeRoute(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '*') return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname || '/';
+      return `${path}${url.search}${url.hash}`;
+    } catch {
+      return null;
+    }
+  }
+  const hashed = trimmed.startsWith('#') ? `/${trimmed}` : trimmed;
+  const withSlash = hashed.startsWith('/') ? hashed : `/${hashed}`;
+  const hashAt = withSlash.indexOf('#');
+  const before = hashAt === -1 ? withSlash : withSlash.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : withSlash.slice(hashAt);
+  const queryAt = before.indexOf('?');
+  const pathname = queryAt === -1 ? before : before.slice(0, queryAt);
+  const search = queryAt === -1 ? '' : before.slice(queryAt);
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
+  return `${path}${search}${hash}`;
+}
+
+export function cleanRoutes(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const routes: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const route = normalizeRoute(item);
+    if (route && !routes.includes(route)) routes.push(route);
+  }
+  return routes;
+}
+
 export function emptyPlaybook(id: string): Playbook {
   return {
     id,
@@ -552,6 +591,7 @@ export function emptyPlaybook(id: string): Playbook {
     version: 1,
     executionMode: 'sequential',
     startUrl: 'https://',
+    routes: [],
     expectedOutput: '',
     startDelayMs: 0,
     nodes: [],

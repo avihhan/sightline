@@ -17,13 +17,15 @@ Commands
   reference
   check <file.json>
   run <file.json> [--agent <name>] [--prompt <text>] [--playbook-id <id>] [--no-wait] [--timeout <sec>]
+  ci --base-url <url> --map <sightline.routes.json> --files <changed.txt> [--timeout <sec>]
   wait <runId> [--timeout <sec>]
   continue-sign-in
   cancel-sign-in
   help
 
-map polls every 2s (default timeout 180s). run and wait poll until the run finishes (default 600s),
+map polls every 2s (default timeout 180s). run, wait, and ci poll until each run finishes (default 600s).
 unless run is passed --no-wait. Sign-in prompts are printed to stderr while a command is waiting.
+ci runs saved playbooks whose routes match the changed files. A playbook with no routes is skipped.
 `;
 
 function fail(message) {
@@ -158,6 +160,147 @@ async function readPlaybook(file) {
   }
 }
 
+function globToRegExp(glob) {
+  const source = String(glob).replace(/\\/g, '/');
+  let pattern = '^';
+  let index = 0;
+  while (index < source.length) {
+    if (source.startsWith('**/', index)) {
+      pattern += '(?:.*/)?';
+      index += 3;
+      continue;
+    }
+    if (source.startsWith('**', index)) {
+      pattern += '.*';
+      index += 2;
+      continue;
+    }
+    const char = source[index];
+    if (char === '*') pattern += '[^/]*';
+    else if (char === '?') pattern += '[^/]';
+    else if (/[.+^${}()|[\]\\]/.test(char)) pattern += `\\${char}`;
+    else pattern += char;
+    index += 1;
+  }
+  return new RegExp(`${pattern}$`);
+}
+
+function normalizeRoute(value) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed || trimmed === '*') return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const url = new URL(trimmed);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+      const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname || '/';
+      return `${path}${url.search}${url.hash}`;
+    } catch {
+      return '';
+    }
+  }
+  const hashed = trimmed.startsWith('#') ? `/${trimmed}` : trimmed;
+  const withSlash = hashed.startsWith('/') ? hashed : `/${hashed}`;
+  const hashAt = withSlash.indexOf('#');
+  const before = hashAt === -1 ? withSlash : withSlash.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : withSlash.slice(hashAt);
+  const queryAt = before.indexOf('?');
+  const pathname = queryAt === -1 ? before : before.slice(0, queryAt);
+  const search = queryAt === -1 ? '' : before.slice(queryAt);
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
+  return `${path}${search}${hash}`;
+}
+
+function matchesAny(file, patterns) {
+  return patterns.some((pattern) => pattern.test(file));
+}
+
+async function runCi(flags) {
+  const baseUrl = flags['base-url'];
+  const mapFile = flags.map;
+  const filesFile = flags.files;
+  if (!baseUrl || !mapFile || !filesFile) {
+    fail('Usage: ci --base-url <url> --map <sightline.routes.json> --files <changed.txt> [--timeout <sec>]');
+  }
+  let map;
+  try {
+    map = JSON.parse(await readFile(mapFile, 'utf8'));
+  } catch (err) {
+    fail(`Could not read ${mapFile}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!map || !Array.isArray(map.ui) || !Array.isArray(map.routes)) {
+    fail('The route map needs a ui array and a routes array.');
+  }
+  let changedText;
+  try {
+    changedText = await readFile(filesFile, 'utf8');
+  } catch (err) {
+    fail(`Could not read ${filesFile}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const changed = changedText
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\\/g, '/'))
+    .filter(Boolean);
+  const uiPatterns = map.ui.filter((item) => typeof item === 'string').map(globToRegExp);
+  const uiFiles = changed.filter((file) => matchesAny(file, uiPatterns));
+  const paths = new Set();
+  let coverAll = false;
+  for (const entry of map.routes) {
+    if (!entry || typeof entry !== 'object') continue;
+    const routePath = typeof entry.path === 'string' ? entry.path.trim() : '';
+    const files = Array.isArray(entry.files) ? entry.files.filter((item) => typeof item === 'string') : [];
+    const patterns = files.map(globToRegExp);
+    if (!uiFiles.some((file) => matchesAny(file, patterns))) continue;
+    if (routePath === '*') coverAll = true;
+    else {
+      const route = normalizeRoute(routePath);
+      if (route) paths.add(route);
+    }
+  }
+  const listed = await request('GET', '/api/playbooks');
+  const playbooks = Array.isArray(listed) ? listed : [];
+  const selected = playbooks.filter((playbook) => {
+    const routes = (Array.isArray(playbook?.routes) ? playbook.routes : []).map(normalizeRoute).filter(Boolean);
+    if (!routes.length) return false;
+    if (coverAll) return true;
+    return routes.some((route) => paths.has(route));
+  });
+  const runs = [];
+  let failed = false;
+  for (const playbook of selected) {
+    const started = await request('POST', `/api/playbooks/${encodeURIComponent(playbook.id)}/run`, { baseUrl });
+    if (!started?.runId) {
+      failed = true;
+      runs.push({ playbookId: playbook.id, playbookName: playbook.name, status: 'failed' });
+      continue;
+    }
+    const result = await poll(
+      `/api/agent/runs/${started.runId}`,
+      seconds(flags, 'timeout', 600),
+      (data) => (data.status && data.status !== 'running') || Boolean(data.signIn),
+    );
+    if (result?.signIn) {
+      await request('POST', '/api/auth/cancel').catch(() => undefined);
+      failed = true;
+      runs.push({
+        ...result,
+        status: 'failed',
+        error: 'This playbook stopped for a person to sign in. CI cannot finish that step.',
+      });
+      continue;
+    }
+    if (result?.status !== 'passed') failed = true;
+    runs.push(result);
+  }
+  print({
+    baseUrl,
+    routes: [...paths],
+    coverAll,
+    selected: selected.map((playbook) => ({ id: playbook.id, name: playbook.name, routes: playbook.routes ?? [] })),
+    runs,
+  });
+  if (failed) process.exit(1);
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -232,6 +375,10 @@ async function main() {
         (data) => data.status && data.status !== 'running',
       ),
     );
+    return;
+  }
+  if (command === 'ci') {
+    await runCi(flags);
     return;
   }
   if (command === 'continue-sign-in') {

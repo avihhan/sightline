@@ -143,6 +143,10 @@ The sidebar, and the block settings panel in the Playbook Builder, can be collap
 
 A coding agent can map the site, read the step reference, check a playbook, save it, and run it. The agent uses the headings, buttons, and fields the map returned. It does not create accounts. A run the agent started uses the same browser window and **I've signed in** dialog as a run from the canvas. The helper CLI, the skill, and the MCP server are described in [Use Sightline from an agent](#use-sightline-from-an-agent).
 
+### CI
+
+A pipeline runs the playbooks that cover the routes a UI change touches. On the playbook, **Routes this playbook covers** lists paths such as `/` or `/#skills`. The job starts Sightline on the runner, matches the changed files to those routes, and runs each match against the deployment URL. The saved start URL stays as you wrote it. The job fails when a run fails. A playbook with no routes is skipped. Setup is in [Run from CI](#run-from-ci).
+
 ## Still planned
 
 These are not built yet:
@@ -258,6 +262,7 @@ Antigravity uses the same command and args in its MCP config, `mcp_config.json`,
 | `POST /api/agent/playbooks/check` | Validate a playbook. Returns `issues` without saving |
 | `POST /api/agent/playbooks` | Save a playbook and, by default, start a run. Returns the playbook and report links |
 | `GET /api/agent/runs/:runId` | Run status, failures, Percy URL, links, and a sign-in prompt |
+| `POST /api/playbooks/:id/run` | Start a saved playbook. Optional `baseUrl` runs it against that origin without changing the saved playbook |
 | `POST /api/auth/continue` | Continue after the person has signed in |
 | `POST /api/auth/cancel` | Cancel a sign-in that is waiting |
 
@@ -271,6 +276,26 @@ The app URL is the one in `sightline/data/app-url`, or `SIGHTLINE_APP_URL` when 
 - `#/playbooks/:id` opens the playbook on the canvas, where blocks can be added
 - `#/reports/:runId` opens the report
 - `#/accounts` opens Accounts
+
+## Run from CI
+
+A pipeline starts Sightline on the runner and calls the local API. Nothing is exposed on the network. Copy [`sightline/ci/github-workflow.yml`](sightline/ci/github-workflow.yml) to `.github/workflows/sightline.yml` in the app repository, and add a `sightline.routes.json` next to the workflow's checkout root. [`sightline/ci/sightline.routes.example.json`](sightline/ci/sightline.routes.example.json) shows the shape.
+
+1. On the playbook, fill **Routes this playbook covers** with the paths that playbook checks, separated by commas. `/` and `/#skills` are paths. Leave the field empty and CI will not select that playbook.
+2. In the route map, `ui` is the set of files that count as a UI change. Each route lists the files that affect that path. A path of `*` means a shared file, such as the header, and selects every playbook that has at least one route.
+3. Set the repository variable `SIGHTLINE_BASE_URL` to the deployment or preview URL. The job runs the playbook against that origin and leaves the saved start URL unchanged.
+4. Playbooks are read from `sightline/data`. That folder is not in git. Restore `db.json` in the job when the runner does not already have it.
+
+The job lists the files in the push, starts Sightline, and runs:
+
+```bash
+node agent/skills/sightline/scripts/sightline.mjs ci \
+  --base-url "$BASE_URL" \
+  --map sightline.routes.json \
+  --files changed.txt
+```
+
+The command exits with an error when a selected run fails. The output includes each report link. `PERCY_TOKEN` can be set as a secret for visual steps. A playbook that pauses for **I've signed in** cannot finish in the job. Keep that playbook for a local run until sign-in completes without a person.
 
 ## Where data is stored
 
@@ -301,6 +326,7 @@ sightline/
     vault.ts           Encrypts accounts and sessions
   shared/              Types and block definitions used by the app and the API
   agent/skills/sightline/  Skill, step reference, and the sightline.mjs CLI for coding agents
+  ci/                  Example route map and GitHub Actions workflow
   mcp/server.ts        MCP server (stdio) that calls the local API
   data/                Local database, sessions, screenshots, and app-url (not in git)
 automated-ux-testing/  A separate Playwright Test suite for the AEGIS dashboard

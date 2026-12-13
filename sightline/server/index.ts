@@ -10,7 +10,7 @@ import { cancelPlaybookRun, livePlaybookRun, playbookRunReport, runPlaybook } fr
 import { beginPromptExploration, getPromptExploration, runPromptExploration } from './agent-run.ts';
 import { createAgentRouter } from './agent-api.ts';
 import { beginRouteExploration, getRouteExploration, runRouteExploration } from './explore-routes.ts';
-import { cleanPlaybook } from './playbooks.ts';
+import { cleanPlaybook, playbookForBaseUrl } from './playbooks.ts';
 import { cleanCase, cleanLibraryBlock } from './schema.ts';
 import { deleteSession } from './sessions.ts';
 import {
@@ -62,8 +62,19 @@ function enqueue<T>(job: () => Promise<T>) {
   return run;
 }
 
-function startPlaybookRun(playbook: Playbook): { runId: string } | { error: string; issues: { nodeId?: string; message: string }[] } {
-  const issues = validatePlaybook(playbook, listLibrary());
+function startPlaybookRun(
+  playbook: Playbook,
+  baseUrl?: string,
+): { runId: string } | { error: string; issues: { nodeId?: string; message: string }[] } {
+  let running = playbook;
+  if (baseUrl?.trim()) {
+    try {
+      running = playbookForBaseUrl(playbook, baseUrl);
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : 'baseUrl must be a full URL, including https://.', issues: [] };
+    }
+  }
+  const issues = validatePlaybook(running, listLibrary());
   for (const node of playbook.nodes) {
     if (node.block.type === 'authentication' && !getAccount(node.block.accountId)) {
       issues.push({ nodeId: node.id, message: `“${node.name}” uses a test account that no longer exists.` });
@@ -71,7 +82,7 @@ function startPlaybookRun(playbook: Playbook): { runId: string } | { error: stri
   }
   if (issues.length) return { error: 'This playbook cannot run yet.', issues };
   const id = `run_${crypto.randomUUID().slice(0, 8)}`;
-  const order = executionOrder(playbook);
+  const order = executionOrder(running);
   savePlaybookRun({
     id,
     playbookId: playbook.id,
@@ -81,8 +92,8 @@ function startPlaybookRun(playbook: Playbook): { runId: string } | { error: stri
     nodes: order.map((node) => ({ nodeId: node.id, status: 'waiting' as const })),
   });
   enqueue(async () => {
-    const run = await runPlaybook(playbook, id, (snapshot) => savePlaybookRun(snapshot));
-    saveRun(playbookRunReport(playbook, run));
+    const run = await runPlaybook(running, id, (snapshot) => savePlaybookRun(snapshot));
+    saveRun(playbookRunReport(running, run));
   }).catch((error) => {
     const reason = message(error, 'The playbook run failed.');
     console.error(reason);
@@ -479,7 +490,8 @@ app.post('/api/playbooks/:id/run', (req, res) => {
     res.status(404).json({ error: 'Playbook not found.' });
     return;
   }
-  const started = startPlaybookRun(playbook);
+  const baseUrl = typeof req.body?.baseUrl === 'string' ? req.body.baseUrl : undefined;
+  const started = startPlaybookRun(playbook, baseUrl);
   if ('runId' in started) {
     res.json(started);
     return;

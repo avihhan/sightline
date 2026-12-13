@@ -85,3 +85,34 @@ A coding agent can map the site, write a playbook from the controls it found, an
 ### CI
 
 A pipeline runs the playbooks that cover the routes a UI change touches. The job fails when a selected run fails. Setup is in the [API overview](docs/api/overview.md#ci).
+
+## Compared with other tools
+
+For a startup shipping UI changes every few days, with no dedicated QA. Scores are a weighted judgment, not a measured benchmark: 30% write or revise a check the day the UI changes, 25% fail on a real break and stay quiet on a class rename, 20% run that check on the preview, 15% cost and setup, 10% how fast the suite is once it grows.
+
+| Product | Score |
+| --- | --- |
+| Sightline | 8.1 |
+| Playwright | 7.8 |
+| Mabl | 7.0 |
+| Cypress | 6.4 |
+
+**Yes** means the product does this in its normal workflow. **Partial** means it needs extra setup, a paid tier, or a weaker version. **No** means you build it yourself.
+
+| Checklist | Sightline | Playwright | Cypress | Mabl |
+| --- | --- | --- | --- | --- |
+| A check can start from a sentence the same day | Yes | No | No | Yes |
+| The check can be edited without writing code | Yes | No | Partial | Yes |
+| An agent can write the check from the live page | Yes | Partial | Partial | Partial |
+| The check asserts the route, label, dialog, or value the user sees | Yes | Yes | Yes | Yes |
+| A CSS class rename leaves the check passing | Yes | Yes | Yes | Yes |
+| A renamed or removed control fails the check | Yes | Yes | Yes | Partial |
+| CI runs only the checks for the files in the push | Yes | No | No | No |
+| The same check can target a preview URL | Yes | Yes | Yes | Yes |
+| A visual change has a review step | Yes | Partial | Partial | Yes |
+| The check is a file in git and shows up in a pull request | No | Yes | Yes | No |
+| Many checks finish together in one job | No | Yes | Partial | Yes |
+| Chrome, Firefox, and Safari | No | Yes | Partial | Yes |
+| No license fee | Yes | Yes | Partial | No |
+| Sign-in finishes in CI with no person at the machine | Partial | Yes | Yes | Yes |
+| A failed step can be inspected without recording a new test | Partial | Yes | Yes | Yes |

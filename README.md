@@ -20,6 +20,8 @@ The run stays on this machine, in headless Chromium, at 1280×720. Sign in once 
 
 The dashboard shows how many playbooks you have, the result of the latest run, and recent reports. **Run all playbooks** queues every saved playbook and opens the report when the run finishes.
 
+![Dashboard. Playbook count, whether the latest run matched, and recent reports.](docs/dashboard.png)
+
 ### Playbooks
 
 A playbook has a name, a start URL, an optional description, and the outcome you expect. A wait belongs on the block that should pause. The workflow is a graph on the canvas, not a vertical list. **Execute** saves the playbook first, then runs it. **Refresh** clears the pass and fail marks from the canvas and cancels a run that is still going. See [Playbook Builder](#playbook-builder) for how to connect blocks, including a sequence saved on the Blocks page.
@@ -66,6 +68,8 @@ Each interaction has a timeout, a wait before it runs, and failure handling: sto
 ### Accounts and sessions
 
 The **Accounts** screen stores a test account. A workflow only refers to that account. It does not store the password, the mailbox password, or the saved browser session.
+
+![Accounts. A saved test account, the sign-in method, and the checks that confirm the session is still valid.](docs/accounts.png)
 
 Sign-in methods:
 
@@ -130,6 +134,10 @@ Each case in a report is marked matched or not matched, with:
 - for a sign-in: whether the session was reused, signed in fresh, or had to be signed in again, and why a sign-in failed
 
 Blocks that came from a saved block are labelled with that block's name.
+
+![A matched report. Expected output sits beside what was confirmed, and each block is marked pass.](docs/report-matched.png)
+
+![A report that did not match. The failing step shows the expected state and what Chromium found.](docs/report-did-not-match.png)
 
 Runs are queued, so only one Chromium session runs at a time.
 
